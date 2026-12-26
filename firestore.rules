@@ -1,0 +1,60 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{db}/documents {
+  function isAdmin() {
+   return request.auth != null && request.auth.uid in [
+     '2pVhj1mYDBTYCAAlR40hPOI9VnW2',
+     'bKKrmbC4aeMJ8Fbpi4SgRKx36wM2'
+   ];
+  }
+  function named(d) {
+   return d.name is string && d.name.size() > 0 && d.updatedAt == request.time;
+  }
+  function day(v) {return v is string && v.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');}
+  function time(v) {return v is string && v.matches('([01][0-9]|2[0-3]):[0-5][0-9]');}
+  function hours(d) {
+   return time(d.startTime) && time(d.endTime) && d.startTime < d.endTime
+   && d.color.matches('#[a-fA-F0-9]{6}')
+   && (d.breakMinutes == null || (d.breakMinutes is int && d.breakMinutes >= 0 && d.breakMinutes <= 1440));
+  }
+  match /employees/{id} {
+   allow read, delete: if isAdmin();
+   allow create, update: if isAdmin() && named(request.resource.data)
+    && request.resource.data.id == id && request.resource.data.active is bool
+    && request.resource.data.displayName is string && request.resource.data.displayName.size() > 0;
+  }
+  match /shifts/{id} {
+   allow read, delete: if isAdmin();
+   allow create, update: if isAdmin() && named(request.resource.data) && request.resource.data.id == id
+    && request.resource.data.active is bool && hours(request.resource.data);
+  }
+  match /settings/general {
+   allow read: if isAdmin();
+   allow create, update: if isAdmin() && named(request.resource.data)
+    && request.resource.data.opening is list && request.resource.data.opening.size()==7
+    && request.resource.data.limit is int && request.resource.data.limit > 0
+    && request.resource.data.minutes is int && request.resource.data.minimum >= 0;
+  }
+  match /schedules/{sid} {
+   function schedule(d) {
+    return named(d) && d.id == sid && day(d.startDate) && day(d.endDate) && d.startDate <= d.endDate
+     && d.period in ['WEEKLY','BIWEEKLY','THREE_WEEKS','MONTHLY']
+     && d.employees is list && d.status in ['DRAFT','FINALIZED']
+     && (d.status == 'DRAFT' || d.employees.size()>0);
+   }
+   allow read, delete: if isAdmin();
+   allow create: if isAdmin() && schedule(request.resource.data) && request.resource.data.revision == 1;
+   allow update: if isAdmin() && schedule(request.resource.data) && request.resource.data.revision == resource.data.revision + 1;
+   match /entries/{id} {
+    function entry(d) {
+     return d.id == id && d.employeeId is string && day(d.date) && id == d.employeeId+'_'+d.date
+      && d.updatedAt == request.time && (d.type in ['DAY_OFF','VACATION','MEDICAL_LEAVE','HOLIDAY']
+      || (d.type in ['WORK','CUSTOM'] && hours(d)));
+    }
+    allow read, delete: if isAdmin();
+    allow create, update: if isAdmin() && entry(request.resource.data)
+      && existsAfter(/databases/$(db)/documents/schedules/$(sid));
+   }
+  }
+ }
+}

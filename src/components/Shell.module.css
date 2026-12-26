@@ -1,0 +1,239 @@
+.shell aside {
+  background: #e3efff;
+  border-right: 1px solid #c9ddf7;
+  color: #002b73;
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 16px 28px;
+  overflow-y: auto;
+  z-index: 10;
+}
+.sidebarLogo {
+  display: block;
+  width: 100%;
+  height: auto;
+  flex-shrink: 0;
+  padding: 8px;
+}
+.shell aside small {
+  margin: 24px 14px 10px;
+  color: #405e85;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  font-size: 10px;
+}
+.shell aside a,
+.shell aside button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px;
+  color: inherit;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.shell aside a:hover,
+.shell aside button:hover {
+  background: #cbdfff;
+}
+.shell aside a[aria-current] {
+  background: #ffcd00;
+  color: #002b73;
+  font-weight: 700;
+}
+.shell aside button {
+  margin-top: auto;
+}
+.body {
+  margin-left: 240px;
+}
+.body > header {
+  background: white;
+  border-bottom: 1px solid #e2e8f0;
+  min-height: 72px;
+  padding: 10px calc(4% + max(0px, 50% - 790px));
+  flex-wrap: nowrap;
+  gap: 14px;
+}
+.body > header b {
+  font-size: 16px;
+  color: #002b73;
+  overflow-wrap: anywhere;
+}
+.body > header span {
+  margin-left: auto;
+  color: #64748b;
+  white-space: nowrap;
+}
+.body > header strong {
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: #eaf1ff;
+  color: #003da5;
+}
+.body > header button,
+.mask {
+  display: none;
+}
+.login {
+  max-width: none;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  background:
+    radial-gradient(
+      ellipse 62% 95% at 0 0,
+      #226ddd60 50%,
+      transparent 50.2%,
+      transparent 60%,
+      #ffffff12 60.1%,
+      transparent 60.3%
+    ),
+    radial-gradient(
+      ellipse 65% 100% at 100% 110%,
+      #1261bd38 52%,
+      transparent 52.2%,
+      transparent 61%,
+      #ffffff14 61.1%,
+      transparent 61.3%
+    ),
+    linear-gradient(135deg, #0749a7, #002e78 55%, #001c50);
+}
+.login form {
+  width: min(440px, 100%);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  background: white;
+  color: #172e52;
+  padding: clamp(24px, 5vw, 40px) clamp(20px, 5vw, 40px);
+  border-radius: 24px;
+  box-shadow: 0 24px 80px #00133255;
+}
+.loginHeading {
+  text-align: center;
+  margin-bottom: 6px;
+}
+.loginHeading img {
+  width: min(192px, 85%);
+  height: auto;
+  display: block;
+  margin: 0 auto 22px;
+}
+.loginHeading p {
+  font-size: 13px;
+  margin: 5px 0 0;
+}
+.loginField label {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.control {
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+  border: 1px solid #cfdbea;
+  border-radius: 11px;
+  color: #64748b;
+}
+.control:focus-within {
+  border-color: #003da5;
+  box-shadow: 0 0 0 3px #003da518;
+  color: #003da5;
+}
+.control input {
+  flex: 1;
+  color: #172e52;
+  font-size: 16px;
+  height: 48px;
+  border: none;
+  outline: none;
+}
+.control input::placeholder {
+  font-size: 14px;
+  color: #6b7b91;
+}
+.control button {
+  background: transparent;
+  border: none;
+  transform: none;
+}
+.control button {
+  color: inherit;
+  min-height: 44px;
+}
+.login button[type="submit"] {
+  min-height: 50px;
+  font-size: 15px;
+  gap: 10px;
+  margin-top: 4px;
+  border-radius: 11px;
+}
+.loading {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+}
+.loading > span {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #d8e6fa;
+  border-top-color: #003da5;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading > span {
+    animation: none;
+  }
+}
+@media (max-width: 940px) {
+  .shell aside {
+    transform: translateX(-102%);
+    visibility: hidden;
+  }
+  .shell aside.open {
+    transform: none;
+    visibility: visible;
+  }
+  .body {
+    margin: 0;
+  }
+  .body > header button,
+  .mask {
+    display: flex;
+  }
+  .mask {
+    position: fixed;
+    inset: 0;
+    background: #00163688;
+    z-index: 9;
+  }
+  .body > header span {
+    display: none;
+  }
+  .body > header strong {
+    margin-left: auto;
+  }
+}
+@media (max-width: 600px) {
+  .body > header {
+    padding-inline: 12px;
+    gap: 10px;
+  }
+}

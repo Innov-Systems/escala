@@ -1,0 +1,74 @@
+dialog:has(.panel) {
+  width: min(1060px, 96vw);
+}
+.preview {
+  background: #e2e8f0;
+  overflow: auto;
+  max-height: 45vh;
+  padding: 8px;
+}
+.sheet {
+  background: white;
+  width: 960px;
+  padding: 28px;
+  border-top: 8px solid;
+  font:
+    15px Arial,
+    sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-bottom: 10px;
+}
+.sheet table {
+  table-layout: fixed;
+  margin: 20px 0;
+  color: #1e293b;
+}
+.sheet th,
+.sheet td {
+  text-align: center;
+  padding: 13px 3px;
+  font-size: 14px;
+  font-weight: bold;
+}
+.sheet tr > :first-child {
+  width: 150px;
+  text-align: left;
+}
+.sheet span {
+  padding-left: 5px;
+  font-size: 13px;
+}
+.sheet > div {
+  margin-top: 15px;
+}
+.sheet footer {
+  font-size: 12px;
+}
+.contact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding: 14px;
+  gap: 12px;
+  background: #f0fdf4;
+  border-radius: 10px;
+}
+.contact > div {
+  flex: 1 1 290px;
+  overflow-wrap: anywhere;
+}
+.contact p {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.whatsapp {
+  color: white;
+  border: 0;
+  background: #137444;
+}
+.whatsapp:hover {
+  background: #095c34;
+}

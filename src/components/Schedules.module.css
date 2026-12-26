@@ -1,0 +1,6 @@
+.card > div {
+  margin-top: 18px;
+}
+.card h2 {
+  overflow-wrap: anywhere;
+}

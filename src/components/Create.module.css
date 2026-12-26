@@ -1,0 +1,9 @@
+.create {
+  max-width: 760px;
+  margin: auto;
+}
+.create fieldset {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+}
