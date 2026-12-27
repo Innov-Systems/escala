@@ -60,12 +60,14 @@ export default function Schedules() {
         "Escala excluída!",
       );
   }
-  const list = data.schedules.filter(
-    (s) =>
-      (!month || month === s.startDate.slice(5, 7)) &&
-      s.startDate.startsWith(year) &&
-      (!status || status === s.status),
-  );
+  const list = data.schedules
+    .filter(
+      (s) =>
+        (!month || month === s.startDate.slice(5, 7)) &&
+        s.startDate.startsWith(year) &&
+        (!status || status === s.status),
+    )
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
   return (
     <>
       <header>
