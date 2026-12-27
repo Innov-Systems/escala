@@ -1,0 +1,44 @@
+dialog:has(.panel) {
+  width: min(940px, 96vw);
+}
+.panel {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.drop {
+  border: 2px dashed #adc6eb;
+  background: #f2f7ff;
+  padding: 22px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.drop[data-drag="true"] {
+  border-color: #003da5;
+  background: #dceaff;
+}
+.drop small {
+  width: 100%;
+}
+.preview {
+  overflow: auto;
+  max-height: 32vh;
+}
+.preview td,
+.preview th {
+  padding: 10px;
+  white-space: nowrap;
+}
+.preview th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.preview tr > :first-child {
+  position: sticky;
+  left: 0;
+  background: #f7f9fc;
+}
+.preview th:first-child {
+  z-index: 2;
+}

@@ -6,6 +6,7 @@ import { commit } from "@/firebase";
 import { confirmChange, saveScheduleChange, showProblem } from "@/alerts";
 import { Modal, useStore } from "./Shell";
 import Create from "./Create";
+import ImportExcel from "./ImportExcel";
 import Export from "./Export";
 import { validate } from "@/validate";
 import css from "./Schedules.module.css";
@@ -69,10 +70,13 @@ export default function Schedules() {
     <>
       <header>
         <h1>Escalas</h1>
-        <Link className="btn primary" href="/escalas/nova">
-          <Plus size={16} />
-          Nova escala
-        </Link>
+        <div className="row">
+          <ImportExcel />
+          <Link className="btn primary" href="/escalas/nova">
+            <Plus size={16} />
+            Nova escala
+          </Link>
+        </div>
       </header>
       <div className="row">
         <select aria-label="Mês de início" onChange={(e) => m(e.target.value)}>

@@ -187,3 +187,89 @@ test("Páginas semanais de exportação", () => {
   assert.equal(pages.length, 4);
   assert.equal(new Set(pages.flat()).size, 28);
 });
+
+import { draft, matchPeople, parseSheet, ranges } from "../src/excel";
+test("Excel do posto associa pela data e nome, preserva turnos e deixa pendentes horários ausentes", () => {
+  const parsed = parseSheet(
+    [
+      {
+        1: "horario",
+        2: "21/12/2026 seg",
+        4: "22/12/2026 ter",
+        6: "23/12/2026",
+        8: "24/12/2026",
+        10: "25/12/2026",
+        12: "26/12/2026",
+        14: "27/12/2026",
+      },
+      {
+        1: "06 a 16",
+        2: "vania trabalha",
+        4: "Luiz folga",
+        6: "Luiz trabalha",
+        8: "Luiz férias",
+        10: "Luiz feriado",
+        12: "Luiz atestado",
+        13: "7 a 12",
+        14: "Luiz trabalha",
+      },
+      { 2: "Luiz folga", 3: "08 a 16", 4: "Vânia trabalha" },
+    ],
+    [shift],
+  );
+  const employees = ["Vânia", "Luiz"].map((displayName, i) => ({
+    id: String(i),
+    name: displayName,
+    displayName,
+    active: true,
+    notes: "",
+    position: "",
+    phone: "",
+    weeklyWorkloadMinutes: null,
+  }));
+  const mapping = matchPeople(parsed, employees);
+  const range = ranges(parsed.days)[0];
+  const s = draft(parsed, range, mapping, employees, "Teste", "new");
+  assert.equal(s.status, "DRAFT");
+  assert.equal(s.entries["0_2026-12-21"].breakMinutes, 120);
+  assert.equal(s.entries["0_2026-12-22"].type, "CUSTOM");
+  assert.equal(s.entries["1_2026-12-23"], undefined);
+  assert.equal(s.entries["1_2026-12-27"].startTime, "07:00");
+  assert.deepEqual(
+    [...parsed.entries.values()].map((e) => e.type),
+    [
+      "WORK",
+      "DAY_OFF",
+      "VACATION",
+      "HOLIDAY",
+      "MEDICAL_LEAVE",
+      "CUSTOM",
+      "DAY_OFF",
+      "CUSTOM",
+    ],
+  );
+  assert.throws(() =>
+    draft(parsed, range, { ...mapping, luiz: "0" }, employees, "Teste", "new"),
+  );
+});
+test("Excel seleciona quinzena na virada de ano e janeiro completo entre blocos", () => {
+  const days = dates("2026-12-21", "BIWEEKLY");
+  assert.deepEqual(
+    ranges(days).map((r) => r.period),
+    ["BIWEEKLY", "WEEKLY", "WEEKLY"],
+  );
+  const jan = dates("2027-01-01", "MONTHLY");
+  assert.deepEqual(ranges([...days.slice(7, 11), ...jan])[0].days, jan);
+});
+test("Excel não aceita turnos duplicados nem horários inválidos", () => {
+  const result = parseSheet(
+    [
+      { 2: "21/12/2026", 4: "22/12/2026" },
+      { 2: "Ana folga", 3: "25 a 19", 4: "Ana trabalha" },
+      { 1: "06 a 16", 2: "Ana trabalha" },
+    ],
+    [],
+  );
+  assert.equal(result.entries.size, 0);
+  assert.equal(result.issues.length, 2);
+});

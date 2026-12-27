@@ -32,6 +32,14 @@ Use Node 24 ou 26 com npm. Execute `npm ci` na raiz. O projeto inclui Firebase C
 - Complete as células e confirme os alertas para finalizar. Reabrir remove temporariamente a escala do painel de hoje. A exclusão de escalas apaga também as células. Pessoas com histórico são excluídas logicamente. Cada célula preserva os dados originais do turno.
 - Em Exportar ou Compartilhar escolha formato e filtros, confira a prévia e gere. Há um PNG por semana, download ZIP e PDF A4 paisagem com uma semana por página. A página se ajusta ao conteúdo. Para equipes grandes ou textos longos, confira a legibilidade e filtre por funcionário. Em HTTPS e navegadores compatíveis, selecione o WhatsApp no menu nativo. Também é possível baixar e anexar manualmente.
 
+## Importar a escala do Excel
+
+Em Escalas → Importar Excel, arraste ou selecione um arquivo .xlsx sem senha, de até 5 MB. A leitura é local. Escolha a aba e o período e confira os nomes, horários e pendências antes de confirmar. O sistema cria um rascunho independente, mesmo se houver sobreposição. O arquivo original não é enviado ao Firebase.
+
+O modelo esperado repete pares de colunas, com “horario” e uma data como “21/12/2026 seg” no cabeçalho. Cada linha traz o intervalo (por exemplo, “06 a 16”) seguido de “Luiz trabalha”, ou horário em branco e “Luiz folga”. São aceitos também férias, atestado e feriado. A ordem dos nomes pode variar. Repita os cabeçalhos a cada semana na mesma aba. Para importar um mês inteiro, inclua todas as datas do mês. Não há combinação automática entre abas.
+
+Nomes sem correspondência única devem ser associados manualmente a funcionários ativos. Horários sem turno equivalente entram como personalizados. A planilha não é recalculada e cores não determinam horários. Confira os avisos do arquivo original e ajuste células pendentes na prévia ou no editor.
+
 ## Verificação
 
 - `npm run lint` e `npm test` para análise estática e testes de calendário, histórico, regras de jornada e divisão das exportações.
