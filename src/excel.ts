@@ -109,7 +109,7 @@ export async function readExcel(file: File): Promise<Sheet[]> {
 }
 
 function headerDate(value: string) {
-  const m = value.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s|$)/);
+  const m = value.match(/^(\d{1,2})[/-](\d{1,2})[/-]0?(\d{4})(?:\s|$)/);
   if (!m)
     return /^\d{5}$/.test(value)
       ? plus("1899-12-30", Number(value))
@@ -219,6 +219,17 @@ export function ranges(days: string[]) {
   if (days.length === 21) add(days[0], "THREE_WEEKS");
   if (days.length === 14) add(days[0], "BIWEEKLY");
   for (let i = 0; i < days.length; i += 7) add(days[i], "WEEKLY");
+  return options;
+}
+export function importOptions(days: string[]) {
+  const periods = ranges(days);
+  const options = periods.map((period) => ({ ...period, parts: [period] }));
+  const weeks = periods.filter((p) => p.period === "WEEKLY");
+  if (weeks.length > 1 && weeks.length * 7 === days.length) {
+    const all = { ...weeks[0], days, parts: weeks };
+    if (periods.some((p) => p.days.length === days.length)) options.push(all);
+    else options.unshift(all);
+  }
   return options;
 }
 export function matchPeople(parsed: Parsed, employees: Person[]) {

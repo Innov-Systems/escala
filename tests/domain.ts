@@ -188,7 +188,40 @@ test("Páginas semanais de exportação", () => {
   assert.equal(new Set(pages.flat()).size, 28);
 });
 
-import { draft, matchPeople, parseSheet, ranges } from "../src/excel";
+import {
+  draft,
+  importOptions,
+  matchPeople,
+  parseSheet,
+  ranges,
+} from "../src/excel";
+test("Importação de 63 dias inclui a semana de março e mantém fevereiro separado como opção", () => {
+  const days = [
+    ...dates("2027-01-01", "MONTHLY").slice(3),
+    ...dates("2027-02-01", "MONTHLY"),
+    ...dates("2027-03-01", "WEEKLY"),
+  ];
+  const [all, month, ...weeks] = importOptions(days);
+  assert.equal(all.parts.length, 9);
+  assert.deepEqual(
+    all.parts.flatMap((part) => part.days),
+    days,
+  );
+  assert.equal(all.parts.at(-1)?.days.at(-1), "2027-03-07");
+  assert.deepEqual(month.days, dates("2027-02-01", "MONTHLY"));
+  assert.equal(weeks.length, 9);
+  assert.equal(importOptions(month.days)[0].period, "MONTHLY");
+  assert.equal(
+    importOptions(days.slice(1)).some((r) => r.parts.length > 1),
+    false,
+  );
+});
+test("Excel aceita ano com um zero extra no cabeçalho", () => {
+  assert.deepEqual(
+    parseSheet([{ 2: "13/01/02027 qua" }, { 2: "Luiz folga" }], []).days,
+    ["2027-01-13"],
+  );
+});
 test("Excel do posto associa pela data e nome, preserva turnos e deixa pendentes horários ausentes", () => {
   const parsed = parseSheet(
     [

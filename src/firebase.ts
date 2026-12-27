@@ -8,6 +8,7 @@ import {
   getDoc,
   getDocs,
   runTransaction,
+  type Transaction,
   serverTimestamp,
   setDoc,
   deleteDoc,
@@ -134,33 +135,61 @@ export async function commit(s: Schedule, old?: Schedule, remove = false) {
     const head = await tx.get(ref);
     if ((head.data()?.revision ?? 0) !== s.revision)
       throw Error("Conflito de versão");
-    const { entries, ...meta } = s;
-    if (remove) tx.delete(ref);
-    else
-      tx.set(ref, {
-        ...meta,
-        revision,
-        ...audit(),
-        createdAt: head.data()?.createdAt ?? serverTimestamp(),
-      });
-    for (const id of Object.keys(old?.entries ?? {}))
-      if (remove || !entries[id]) tx.delete(doc(ref, "entries", id));
-    if (!remove)
-      for (const [id, e] of Object.entries(entries)) {
-        const before = old?.entries[id];
-        if (before && JSON.stringify(before) === JSON.stringify(e)) continue;
-        tx.set(doc(ref, "entries", id), {
-          ...e,
-          id,
-          employeeId: id.slice(0, -11),
-          date: id.slice(-10),
-          createdAt: before
-            ? ((before as { createdAt?: unknown }).createdAt ??
-              serverTimestamp())
-            : serverTimestamp(),
-          ...audit(),
-        });
-      }
+    writeSchedule(tx, s, old, remove, head.data()?.createdAt);
   });
   return { ...s, revision };
+}
+
+// Read all heads before writing so a failed import never leaves partial weeks.
+export async function importDrafts(drafts: Schedule[]) {
+  if (
+    !drafts.length ||
+    drafts.some((s) => s.status !== "DRAFT" || s.revision !== 0) ||
+    new Set(drafts.map((s) => s.id)).size !== drafts.length
+  )
+    throw Error("Rascunhos inválidos");
+  await runTransaction(db, async (tx) => {
+    const heads = await Promise.all(
+      drafts.map((s) => tx.get(doc(db, "schedules", s.id))),
+    );
+    if (heads.some((head) => head.exists())) throw Error("Escala já existente");
+    for (const s of drafts) writeSchedule(tx, s);
+  });
+}
+
+function writeSchedule(
+  tx: Transaction,
+  s: Schedule,
+  old?: Schedule,
+  remove = false,
+  createdAt?: Schedule["createdAt"],
+) {
+  const ref = doc(db, "schedules", s.id);
+  const revision = s.revision + 1;
+  const { entries, ...meta } = s;
+  if (remove) tx.delete(ref);
+  else
+    tx.set(ref, {
+      ...meta,
+      revision,
+      ...audit(),
+      createdAt: createdAt ?? serverTimestamp(),
+    });
+  for (const id of Object.keys(old?.entries ?? {}))
+    if (remove || !entries[id]) tx.delete(doc(ref, "entries", id));
+  if (!remove)
+    for (const [id, e] of Object.entries(entries)) {
+      const before = old?.entries[id];
+      if (before && JSON.stringify(before) === JSON.stringify(e)) continue;
+      tx.set(doc(ref, "entries", id), {
+        ...e,
+        id,
+        employeeId: id.slice(0, -11),
+        date: id.slice(-10),
+        createdAt: before
+          ? ((before as { createdAt?: unknown }).createdAt ?? serverTimestamp())
+          : serverTimestamp(),
+        ...audit(),
+      });
+    }
 }

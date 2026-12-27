@@ -15,12 +15,12 @@ import {
   draft,
   matchPeople,
   parseSheet,
-  ranges,
+  importOptions,
   readExcel,
   type Parsed,
   type Sheet,
 } from "@/excel";
-import { commit, newId } from "@/firebase";
+import { importDrafts, newId } from "@/firebase";
 import { saveScheduleChange } from "@/alerts";
 import { Modal, useStore } from "./Shell";
 import css from "./ImportExcel.module.css";
@@ -52,8 +52,9 @@ function Importer({ close }: { close: () => void }) {
     [choices, changeChoices] = useState<Record<string, string>>({}),
     [index, select] = useState(0),
     [name, rename] = useState("");
-  const options = parsed ? ranges(parsed.days) : [],
+  const options = parsed ? importOptions(parsed.days) : [],
     range = options[index];
+  const multiple = range?.parts.length > 1;
   function choose(list: Sheet[], i: number) {
     setSheet(i);
     changeChoices({});
@@ -63,7 +64,7 @@ function Importer({ close }: { close: () => void }) {
     rename("");
     try {
       const result = parseSheet(list[i].rows, data.shifts);
-      if (!ranges(result.days).length)
+      if (!importOptions(result.days).length)
         throw Error(
           "Não encontrei uma semana completa com datas consecutivas.",
         );
@@ -131,21 +132,31 @@ function Importer({ close }: { close: () => void }) {
     if (!parsed || !range || !mapped || busy) return;
     setBusy(true);
     try {
-      const s = draft(
-        { ...parsed, entries },
-        range,
-        mapping,
-        data.employees,
-        name.trim() || title,
-        newId(),
+      const drafts = range.parts.map((part) =>
+        draft(
+          { ...parsed, entries },
+          part,
+          mapping,
+          data.employees,
+          multiple
+            ? (name.trim() || "Escala") +
+                " · " +
+                date(part.start, "dd/MM") +
+                " a " +
+                date(part.days.at(-1)!)
+            : name.trim() || title,
+          newId(),
+        ),
       );
       await saveScheduleChange(
-        () => commit(s),
+        () => importDrafts(drafts),
         refresh,
-        "Escala importada!",
+        multiple
+          ? drafts.length + " escalas semanais importadas!"
+          : "Escala importada!",
         () => {
           close();
-          router.push("/escalas/" + s.id);
+          if (!multiple) router.push("/escalas/" + drafts[0].id);
         },
       );
     } catch (e) {
@@ -222,12 +233,12 @@ function Importer({ close }: { close: () => void }) {
           <>
             <div className="grid">
               <label>
-                Nome da escala
+                {multiple ? "Prefixo dos nomes" : "Nome da escala"}
                 <input
                   disabled={busy}
                   maxLength={120}
                   value={name}
-                  placeholder={title}
+                  placeholder={multiple ? "Escala" : title}
                   onChange={(e) => rename(e.target.value)}
                 />
               </label>
@@ -240,13 +251,22 @@ function Importer({ close }: { close: () => void }) {
                 >
                   {options.map((r, i) => (
                     <option key={i} value={i}>
-                      {periods[r.period]} · {date(r.start)} a{" "}
-                      {date(r.days.at(-1)!)}
+                      {r.parts.length > 1
+                        ? "Todas as semanas"
+                        : periods[r.period]}{" "}
+                      · {date(r.start)} a {date(r.days.at(-1)!)}
                     </option>
                   ))}
                 </select>
               </label>
             </div>
+            {multiple && (
+              <p>
+                Serão criados <b>{range.parts.length} rascunhos semanais</b>{" "}
+                para as {range.days.length} datas. Cada nome incluirá o período
+                da semana.
+              </p>
+            )}
             {range.days.length < parsed.days.length && (
               <p className="warn">
                 Somente os {range.days.length} dias selecionados serão
@@ -255,8 +275,9 @@ function Importer({ close }: { close: () => void }) {
             )}
             {overlap && (
               <p className="warn">
-                Já existe uma escala neste período. A importação criará outro
-                rascunho, sem substituir dados.
+                Já há escalas neste período. A importação criará novos registros
+                sem substituir os existentes. Confira as datas para evitar
+                duplicidades.
               </p>
             )}
             <h3>Confira os funcionários</h3>
@@ -379,7 +400,9 @@ function Importer({ close }: { close: () => void }) {
               disabled={!mapped || busy}
               onClick={save}
             >
-              Confirmar importação
+              {multiple
+                ? "Importar " + range.parts.length + " semanas"
+                : "Confirmar importação"}
             </button>
           )}
           {busy && <span role="status">Processando…</span>}

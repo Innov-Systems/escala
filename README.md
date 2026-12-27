@@ -34,6 +34,8 @@ Use Node 24 ou 26 com npm. Execute `npm ci` na raiz. O projeto inclui Firebase C
 
 ## Importar a escala do Excel
 
+Quando a aba contém várias semanas completas, “Todas as semanas” cria um rascunho por semana em uma única transação. A prévia inclui todas as datas. Se já houver uma escala para parte do período, selecione apenas os períodos que faltam para evitar duplicidades. O mês completo, a quinzena ou as três semanas continuam selecionados por padrão quando cobrem toda a aba.
+
 Em Escalas → Importar Excel, arraste ou selecione um arquivo .xlsx sem senha, de até 5 MB. A leitura é local. Escolha a aba e o período e confira os nomes, horários e pendências antes de confirmar. O sistema cria um rascunho independente, mesmo se houver sobreposição. O arquivo original não é enviado ao Firebase.
 
 O modelo esperado repete pares de colunas, com “horario” e uma data como “21/12/2026 seg” no cabeçalho. Cada linha traz o intervalo (por exemplo, “06 a 16”) seguido de “Luiz trabalha”, ou horário em branco e “Luiz folga”. São aceitos também férias, atestado e feriado. A ordem dos nomes pode variar. Repita os cabeçalhos a cada semana na mesma aba. Para importar um mês inteiro, inclua todas as datas do mês. Não há combinação automática entre abas.
