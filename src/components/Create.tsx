@@ -12,7 +12,7 @@ import {
   type Period,
   type Schedule,
 } from "@/domain";
-import { commit, newId } from "@/firebase";
+import { commit, newId, monthlyId } from "@/firebase";
 import { useStore } from "./Shell";
 import css from "./Create.module.css";
 export default function Create({
@@ -65,7 +65,10 @@ export default function Create({
               "Informe nome, período e participantes.",
               "warning",
             );
-          const id = newId();
+          const id =
+            (source?.period ?? period) === "MONTHLY"
+              ? monthlyId(start)
+              : newId();
           const s: Schedule = source
             ? { ...duplicate(source, start, id), name: v.name.trim() }
             : {

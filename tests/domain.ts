@@ -65,6 +65,8 @@ import {
   label,
   valid,
   weeks,
+  previousWeekDays,
+  endedSchedules,
   type Data,
   type Schedule,
   type Shift,
@@ -184,36 +186,38 @@ test("Duplicação e histórico", () => {
 });
 test("Páginas semanais de exportação", () => {
   const pages = weeks({ ...s, period: "MONTHLY", startDate: "2026-02-01" });
-  assert.equal(pages.length, 4);
+  assert.deepEqual(
+    pages.map((page) => page.length),
+    [1, 7, 7, 7, 6],
+  );
   assert.equal(new Set(pages.flat()).size, 28);
 });
 
 import {
   draft,
-  importOptions,
+  monthlyRange,
+  monthlySheet,
   matchPeople,
   parseSheet,
-  ranges,
 } from "../src/excel";
-test("Importação de 63 dias inclui a semana de março e mantém fevereiro separado como opção", () => {
-  const days = [
-    ...dates("2027-01-01", "MONTHLY").slice(3),
-    ...dates("2027-02-01", "MONTHLY"),
-    ...dates("2027-03-01", "WEEKLY"),
-  ];
-  const [all, month, ...weeks] = importOptions(days);
-  assert.equal(all.parts.length, 9);
-  assert.deepEqual(
-    all.parts.flatMap((part) => part.days),
-    days,
-  );
-  assert.equal(all.parts.at(-1)?.days.at(-1), "2027-03-07");
-  assert.deepEqual(month.days, dates("2027-02-01", "MONTHLY"));
-  assert.equal(weeks.length, 9);
-  assert.equal(importOptions(month.days)[0].period, "MONTHLY");
-  assert.equal(
-    importOptions(days.slice(1)).some((r) => r.parts.length > 1),
-    false,
+import { checkImport } from "../src/importValidation";
+test("Excel exige um único mês completo em todo o arquivo", () => {
+  const feb = dates("2028-02-01", "MONTHLY");
+  assert.deepEqual(monthlyRange(feb).days, feb);
+  assert.throws(() => monthlyRange(feb.slice(1)), /completo/);
+  assert.throws(() => monthlyRange([...feb, "2028-03-01"]), /meses/);
+  assert.throws(() => monthlyRange([...feb, "2029-02-01"]), /anos/);
+  assert.throws(() => monthlyRange([...feb, feb[0]]), /repetidas/);
+  assert.throws(
+    () =>
+      monthlySheet(
+        ["01/01/2027", "01/02/2027"].map((name) => ({
+          name,
+          rows: [{ 2: name }, { 2: "Luiz folga" }],
+        })),
+        [],
+      ),
+    /meses/,
   );
 });
 test("Excel aceita ano com um zero extra no cabeçalho", () => {
@@ -261,7 +265,7 @@ test("Excel do posto associa pela data e nome, preserva turnos e deixa pendentes
     weeklyWorkloadMinutes: null,
   }));
   const mapping = matchPeople(parsed, employees);
-  const range = ranges(parsed.days)[0];
+  const range = monthlyRange(dates("2026-12-01", "MONTHLY"));
   const s = draft(parsed, range, mapping, employees, "Teste", "new");
   assert.equal(s.status, "DRAFT");
   assert.equal(s.entries["0_2026-12-21"].breakMinutes, 120);
@@ -285,15 +289,6 @@ test("Excel do posto associa pela data e nome, preserva turnos e deixa pendentes
     draft(parsed, range, { ...mapping, luiz: "0" }, employees, "Teste", "new"),
   );
 });
-test("Excel seleciona quinzena na virada de ano e janeiro completo entre blocos", () => {
-  const days = dates("2026-12-21", "BIWEEKLY");
-  assert.deepEqual(
-    ranges(days).map((r) => r.period),
-    ["BIWEEKLY", "WEEKLY", "WEEKLY"],
-  );
-  const jan = dates("2027-01-01", "MONTHLY");
-  assert.deepEqual(ranges([...days.slice(7, 11), ...jan])[0].days, jan);
-});
 test("Excel não aceita turnos duplicados nem horários inválidos", () => {
   const result = parseSheet(
     [
@@ -305,4 +300,333 @@ test("Excel não aceita turnos duplicados nem horários inválidos", () => {
   );
   assert.equal(result.entries.size, 0);
   assert.equal(result.issues.length, 2);
+});
+import { generateMonth } from "../src/automatic";
+import { holidays } from "../src/holidays";
+import { work, plus } from "../src/domain";
+
+const ids = ["a", "b", "c", "d"];
+const station: Data = {
+  ...data,
+  employees: ids.map((id) => ({
+    id,
+    name: id,
+    displayName: id,
+    active: true,
+    position: "Frentista",
+    weeklyWorkloadMinutes: null,
+    phone: "",
+    notes: "",
+  })),
+  settings: {
+    ...defaults,
+    opening: defaults.opening.map((day, i) =>
+      i ? day : { open: true, start: "07:00", end: "12:00" },
+    ),
+  },
+};
+test("Escala automática exige quatro ativos e horários válidos", () => {
+  assert.throws(() => generateMonth(station, "2027-01", ids.slice(1)));
+  assert.throws(() =>
+    generateMonth({ ...station, shifts: [] }, "2027-01", ids),
+  );
+  assert.throws(() => generateMonth(station, "2027-13", ids));
+});
+test("Feriados de Sertaneja, Sexta-feira Santa e domingo coincidente", () => {
+  assert.equal(holidays(2027)["2027-03-26"], "Sexta-feira Santa");
+  assert.match(holidays(2027)["2027-06-13"], /Santo/);
+  assert.match(holidays(2027)["2027-12-14"], /Sertaneja/);
+});
+test("Rodízio de feriados, 5x2 e semanas entre meses e anos", () => {
+  const entries: Schedule["entries"] = {};
+  const workers = (day: string) =>
+    ids.filter((id) => work(entries[key(id, day)]));
+  const holidayWorkers: string[] = [];
+  for (let i = 0; i < 26; i++) {
+    const month =
+      2026 +
+      Math.floor((i + 11) / 12) +
+      "-" +
+      String(((i + 11) % 12) + 1).padStart(2, "0");
+    const { schedule } = generateMonth(station, month, ids);
+    assert.equal(schedule.status, "DRAFT");
+    assert.deepEqual(validate(schedule, station).errors, []);
+    Object.assign(entries, schedule.entries);
+    for (const day of dates(schedule.startDate, "MONTHLY")) {
+      if (schedule.days[day]) holidayWorkers.push(workers(day)[0]);
+      if (schedule.days[day] || new Date(day).getUTCDay() === 0) {
+        assert.equal(workers(day).length, 1, day);
+        assert.equal(entries[key(workers(day)[0], day)].startTime, "07:00");
+      }
+    }
+  }
+  for (let i = 3; i < holidayWorkers.length; i++)
+    assert.equal(new Set(holidayWorkers.slice(i - 3, i + 1)).size, 4);
+  for (let mon = "2026-12-07"; mon < "2029-01-22"; mon = plus(mon, 7)) {
+    const week = dates(mon, "WEEKLY");
+    const owner = workers(week[6])[0];
+    assert.ok(!workers(mon).includes(owner), mon);
+    assert.ok(!workers(week[4]).includes(owner), mon);
+    const count = week.filter((d) => holidays(Number(d.slice(0, 4)))[d]).length;
+    for (const id of ids) {
+      const off = week.flatMap((day, i) =>
+        entries[key(id, day)].type === "DAY_OFF" ? [i] : [],
+      );
+      assert.equal(off.length, 2, mon + " " + id);
+      if (id === owner) assert.deepEqual(off, [0, 4]);
+      else assert.ok([1, 2, 3].includes(off[0]) && off[1] === 6);
+    }
+    for (const [i, day] of week.entries()) {
+      const types = ids.map((id) => entries[key(id, day)].type);
+      assert.equal(
+        types.filter((t) => t === "DAY_OFF").length,
+        [1, 1, 1, 1, 1, 0, 3][i],
+      );
+      if (holidays(Number(day.slice(0, 4)))[day])
+        assert.equal(
+          types.filter((t) => t === "HOLIDAY").length,
+          i === 6 ? 0 : i === 5 ? 3 : 2,
+        );
+    }
+    if (!count)
+      assert.deepEqual(
+        week.map((day) => workers(day).length),
+        [3, 3, 3, 3, 3, 4, 1],
+      );
+  }
+});
+test("Caixa mantém terça e domingo livres sem alterar os plantões dos frentistas", () => {
+  const cashier = {
+    ...station.employees[0],
+    id: "v",
+    position: "Caixa",
+    displayName: "Vânia",
+  };
+  const withCashier = {
+    ...station,
+    employees: [...station.employees, cashier],
+  };
+  const base = generateMonth(station, "2026-04", ids).schedule;
+  const { schedule } = generateMonth(withCashier, "2026-04", [...ids, "v"]);
+  assert.equal(schedule.employees.length, 5);
+  assert.deepEqual(validate(schedule, withCashier).errors, []);
+  for (const d of dates(schedule.startDate, "MONTHLY")) {
+    const entry = schedule.entries[key("v", d)];
+    const fixed = [0, 2].includes(new Date(d).getUTCDay());
+    assert.equal(
+      entry.type,
+      fixed ? "DAY_OFF" : schedule.days[d] ? "HOLIDAY" : "WORK",
+      d,
+    );
+    for (const id of ids)
+      assert.deepEqual(schedule.entries[key(id, d)], base.entries[key(id, d)]);
+  }
+  assert.throws(() =>
+    generateMonth(withCashier, "2026-04", ["a", "b", "c", "v"]),
+  );
+});
+test("Março preserva a semana finalizada e gera normalmente de 08 a 31", () => {
+  const cashier = {
+    ...station.employees[0],
+    id: "v",
+    position: "Caixa",
+    displayName: "Vânia",
+  };
+  const team = { ...station, employees: [...station.employees, cashier] };
+  const selected = [...ids, "v"];
+  const generate = (sources: Schedule[]) =>
+    generateMonth({ ...team, schedules: sources }, "2027-03", selected)
+      .schedule;
+  const base = generate([]);
+  const source: Schedule = {
+    ...base,
+    id: "weekly",
+    period: "WEEKLY",
+    status: "FINALIZED",
+    endDate: "2027-03-07",
+    days: { "2027-03-04": "Observação" },
+    employees: [...base.employees]
+      .reverse()
+      .map((p, order) => ({ ...p, order })),
+    entries: {},
+  };
+  for (const day of dates(source.startDate, "WEEKLY"))
+    for (const id of selected) {
+      const k = key(id, day);
+      source.entries[k] = { ...base.entries[k] };
+    }
+  source.entries[key("v", "2027-03-01")] = {
+    type: "CUSTOM",
+    startTime: "08:00",
+    endTime: "18:00",
+    breakMinutes: 60,
+    color: "#123456",
+  };
+  source.entries[key("a", "2027-03-02")] = { type: "VACATION" };
+  const original = structuredClone(source);
+  const result = generate([source]);
+  assert.deepEqual(result.employees, source.employees);
+  assert.equal(result.days["2027-03-04"], "Observação");
+  assert.equal(result.status, "DRAFT");
+  for (const [k, v] of Object.entries(base.entries))
+    assert.deepEqual(result.entries[k], source.entries[k] ?? v);
+  assert.deepEqual(source, original);
+  assert.deepEqual(generate([{ ...source, status: "DRAFT" }]), base);
+  assert.throws(() => generate([source, source]), /duas escalas/);
+  assert.throws(() => generate([{ ...source, entries: {} }]), /Falta/);
+  assert.throws(
+    () => generate([{ ...source, employees: source.employees.slice(1) }]),
+    /mesma equipe/,
+  );
+});
+test("Abril respeita as folgas reais de março, inclusive trocas manuais", () => {
+  const march = generateMonth(station, "2027-03", ids).schedule;
+  march.status = "FINALIZED";
+  const [ezequias, rafael, roberto, luiz] = ids;
+  function setRest(day: string, rest: string) {
+    for (const id of ids)
+      march.entries[key(id, day)] =
+        id === rest ? { type: "DAY_OFF" } : snapshot(shift);
+  }
+  setRest("2027-03-29", luiz);
+  setRest("2027-03-30", roberto);
+  setRest("2027-03-31", rafael);
+  for (const id of ids)
+    march.entries[key(id, "2027-03-26")] =
+      id === rafael ? snapshot(shift) : { type: "HOLIDAY" };
+  const april = () => generateMonth(station, "2027-04", ids, [march]);
+  const { schedule, historicalDays } = april();
+  assert.deepEqual(historicalDays, ["2027-03-29", "2027-03-30", "2027-03-31"]);
+  assert.equal(schedule.entries[key(ezequias, "2027-04-01")].type, "DAY_OFF");
+  assert.equal(schedule.entries[key(luiz, "2027-04-02")].type, "DAY_OFF");
+  assert.deepEqual(
+    ids.filter((id) => work(schedule.entries[key(id, "2027-04-04")])),
+    [luiz],
+  );
+  assert.ok(work(schedule.entries[key(roberto, "2027-04-21")]));
+  setRest("2027-03-29", ezequias);
+  assert.ok(work(april().schedule.entries[key(ezequias, "2027-04-04")]));
+  setRest("2027-03-29", rafael);
+  assert.throws(april, /5x2/);
+  march.status = "DRAFT";
+  assert.deepEqual(april(), generateMonth(station, "2027-04", ids));
+});
+test("Viradas consecutivas mantêm duas folgas por semana", () => {
+  const history: Schedule[] = [];
+  const entries: Schedule["entries"] = {};
+  for (let n = 0; n < 36; n++) {
+    const month =
+      2026 + Math.floor(n / 12) + "-" + String((n % 12) + 1).padStart(2, "0");
+    const { schedule } = generateMonth(station, month, ids, history);
+    schedule.status = "FINALIZED";
+    history.push(schedule);
+    Object.assign(entries, schedule.entries);
+  }
+  for (let d = "2026-01-05"; d <= "2028-12-25"; d = plus(d, 7)) {
+    for (const id of ids)
+      assert.equal(
+        dates(d, "WEEKLY").filter(
+          (day) => entries[key(id, day)].type === "DAY_OFF",
+        ).length,
+        2,
+        d,
+      );
+  }
+});
+
+test("O editor completa só o início do mês com registros finalizados", () => {
+  const may: Schedule = {
+    ...s,
+    period: "MONTHLY",
+    startDate: "2027-05-01",
+    endDate: "2027-05-31",
+  };
+  const april: Schedule = {
+    ...may,
+    id: "april",
+    startDate: "2027-04-01",
+    endDate: "2027-04-30",
+    status: "FINALIZED",
+    entries: { [key("a", "2027-04-30")]: snapshot(shift) },
+  };
+  const previous = previousWeekDays(may, [
+    {
+      ...april,
+      id: "draft",
+      status: "DRAFT",
+      entries: { [key("a", "2027-04-30")]: { type: "DAY_OFF" } },
+    },
+    april,
+  ]);
+  assert.deepEqual(
+    previous.map((x) => x.day),
+    dates("2027-04-26", "WEEKLY").slice(0, 5),
+  );
+  assert.equal(previous[4].entryFor("a")?.type, "WORK");
+  assert.equal(previous[4].entryFor("b"), undefined);
+  assert.equal(previous[0].entryFor("a"), undefined);
+  assert.deepEqual(weeks(may).at(-1), ["2027-05-31"]);
+  assert.equal(weeks(may).flat().length, 31);
+  assert.equal(
+    previousWeekDays({ ...may, startDate: "2027-06-01" }, [])[0].day,
+    "2027-05-31",
+  );
+  assert.equal(
+    previousWeekDays({ ...may, startDate: "2027-03-01" }, []).length,
+    0,
+  );
+  assert.equal(previousWeekDays({ ...may, period: "WEEKLY" }, []).length, 0);
+});
+
+test("Exclusão mensal considera o calendário e preserva escalas em andamento", () => {
+  const past = { ...s, startDate: "2026-12-25", endDate: "2026-12-31" };
+  const crossing = { ...s, startDate: "2026-12-28", endDate: "2027-01-03" };
+  const items = [past, crossing];
+  assert.deepEqual(endedSchedules("2026-12", items, "2026-12-31"), []);
+  assert.deepEqual(endedSchedules("2026-12", items, "2027-01-01"), [past]);
+  assert.deepEqual(endedSchedules("2026-12", items, "2027-01-03"), [past]);
+  assert.deepEqual(endedSchedules("2026-12", items, "2027-01-04"), items);
+  assert.deepEqual(endedSchedules("2027-01", items, "2027-02-01"), []);
+});
+test("Excel confere 5x2, folgas do caixa, plantões e duplicidade mensal", () => {
+  const cashier = {
+    ...station.employees[0],
+    id: "v",
+    position: "Caixa",
+    displayName: "Vânia",
+  };
+  const local = { ...station, employees: [...station.employees, cashier] };
+  const { schedule } = generateMonth(local, "2027-02", [...ids, "v"]);
+  assert.deepEqual(checkImport(structuredClone(schedule), local), []);
+  for (const status of ["FINALIZED", "DRAFT"] as const) {
+    const existing = { ...local, schedules: [{ ...schedule, status }] };
+    assert.throws(() => checkImport(schedule, existing), /Já existe/);
+    assert.throws(() => generateMonth(existing, "2027-02", ids), /Já existe/);
+  }
+  const bad = structuredClone(schedule);
+  bad.entries[key("v", "2027-02-02")] = snapshot(shift);
+  for (const id of ids) bad.entries[key(id, "2027-02-07")] = snapshot(shift);
+  const issues = checkImport(bad, local).join(" ");
+  assert.match(issues, /caixa/);
+  assert.match(issues, /um frentista/);
+  assert.match(issues, /5x2/);
+  assert.match(issues, /07:00/);
+});
+test("Excel preserva um mês gerado, inclusive feriados e virada da semana", () => {
+  const history: Schedule[] = [];
+  for (let n = 0; n < 24; n++) {
+    const month =
+      2027 + Math.floor(n / 12) + "-" + String((n % 12) + 1).padStart(2, "0");
+    const { schedule } = generateMonth(station, month, ids, history);
+    assert.deepEqual(
+      checkImport(structuredClone(schedule), {
+        ...station,
+        schedules: history,
+      }),
+      [],
+      month,
+    );
+    schedule.status = "FINALIZED";
+    history.push(schedule);
+  }
 });

@@ -23,7 +23,12 @@ try {
     await employee.waitFor();
   }
   await click("Escalas");
-  await click("Nova escala");
+  await click("Gerar escala mensal");
+  await p.locator("dialog").waitFor();
+  assert.equal(await p.getByText("Nova escala", { exact: true }).count(), 0);
+  await p.keyboard.press("Escape");
+  // Preserve coverage of the legacy editor via its direct URL.
+  await p.goto("http://127.0.0.1:3000/escalas/nova");
   await p.locator("[name=name]").fill("Teste do navegador");
   await p.locator("[name=period]").selectOption("BIWEEKLY");
   await click("Criar e abrir editor");
@@ -68,6 +73,7 @@ try {
     .locator("article")
     .filter({ hasText: "Teste do navegador" })
     .first();
+  await card.locator("..").locator("summary").click();
   await card.getByText("Excluir").click();
   await click("Cancelar");
   await card.getByText("Excluir").click();

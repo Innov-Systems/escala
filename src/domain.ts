@@ -96,6 +96,18 @@ export const clock = () => {
     time: n.toLocaleTimeString("pt-BR", { timeZone }).slice(0, 5),
   };
 };
+export function endedSchedules(
+  month: string,
+  schedules: Schedule[],
+  today: string,
+) {
+  return schedules.filter(
+    (s) =>
+      month < today.slice(0, 7) &&
+      s.startDate.slice(0, 7) === month &&
+      s.endDate < today,
+  );
+}
 export const date = (d: string, f = "dd/MM/yyyy") =>
   format(parseISO(d), f, { locale: ptBR });
 export const plus = (d: string, n: number) =>
@@ -107,13 +119,56 @@ export function dates(start: string, p: Period) {
       : { WEEKLY: 7, BIWEEKLY: 14, THREE_WEEKS: 21 }[p];
   return Array.from({ length: n }, (_, i) => plus(start, i));
 }
+export function checkMonthlyAvailability(schedules: Schedule[], month: string) {
+  if (
+    schedules.some(
+      (s) => s.period === "MONTHLY" && s.startDate.slice(0, 7) === month,
+    )
+  )
+    throw Error(
+      "Já existe uma escala mensal para " +
+        date(month + "-01", "MMMM 'de' yyyy") +
+        ". Abra a escala existente em Escalas.",
+    );
+}
 export function weeks(s: Schedule) {
   const d = dates(s.startDate, s.period);
+  if (s.period === "MONTHLY") {
+    const groups: string[][] = [];
+    for (const day of d) {
+      if (!groups.length || parseISO(day).getDay() === 1) groups.push([]);
+      groups[groups.length - 1].push(day);
+    }
+    return groups;
+  }
   return Array.from({ length: Math.ceil(d.length / 7) }, (_, i) =>
     d.slice(i * 7, i * 7 + 7),
   );
 }
 export const key = (id: string, d: string) => id + "_" + d;
+// Apenas para a grade do editor. O período salvo e exportado permanece mensal.
+export function previousWeekDays(s: Schedule, schedules: Schedule[]) {
+  if (s.period !== "MONTHLY") return [];
+  const count = (parseISO(s.startDate).getDay() + 6) % 7;
+  return Array.from({ length: count }, (_, i) => {
+    const day = plus(s.startDate, i - count);
+    const sources = schedules.filter(
+      (other) =>
+        other.id !== s.id &&
+        other.status === "FINALIZED" &&
+        other.startDate <= day &&
+        other.endDate >= day,
+    );
+    return {
+      day,
+      entryFor(employeeId: string): Entry | undefined {
+        const k = key(employeeId, day);
+        return sources.find((other) => other.entries[k])?.entries[k];
+      },
+    };
+  });
+}
+
 export const member = (p: Person, order: number) => ({
   employeeId: p.id,
   order,

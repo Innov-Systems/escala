@@ -34,7 +34,11 @@ export function summary(s: Schedule, p: Member, days: string[], data: Data) {
   const notes: string[] = [];
   const missing = cells.filter((e) => !e).length;
   const special = cells.length - jobs.length - off - missing;
-  const full = Array.from({ length: 7 }, (_, i) => lookup(plus(days[0], i)));
+  const start =
+    s.period === "MONTHLY"
+      ? plus(days[0], -((parseISO(days[0]).getDay() + 6) % 7))
+      : days[0];
+  const full = Array.from({ length: 7 }, (_, i) => lookup(plus(start, i)));
   const shifts = full.filter((e): e is Entry => !!e && work(e));
   if (shifts.length > cfg.work) notes.push("Excesso de dias");
   if (

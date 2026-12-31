@@ -42,3 +42,10 @@ dialog:has(.panel) {
 .preview th:first-child {
   z-index: 2;
 }
+
+.errors {
+  max-height: 150px;
+  overflow: auto;
+  padding-left: 20px;
+  margin: 8px 0 0;
+}

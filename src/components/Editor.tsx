@@ -9,6 +9,7 @@ import {
   key,
   member,
   weeks,
+  previousWeekDays,
   label,
   clock,
   date,
@@ -56,6 +57,7 @@ function Grid({ source }: { source: Schedule }) {
     [custom, toggle] = useState(false),
     [bulk, multi] = useState(false),
     [day, edit] = useState("");
+  const previous = previousWeekDays(s, data.schedules);
   const locked = s.status === "FINALIZED";
   const available = data.shifts.filter((x) => x.active),
     extra = data.employees.filter(
@@ -360,10 +362,14 @@ function Grid({ source }: { source: Schedule }) {
         <section key={i} className={css.week}>
           <header>
             <h2>
-              Semana {i + 1} · {date(ds[0], "dd/MM")} a{" "}
-              {date(ds.at(-1)!, "dd/MM")}
+              Semana {i + 1} ·{" "}
+              {date(
+                i === 0 && previous.length ? previous[0].day : ds[0],
+                "dd/MM",
+              )}{" "}
+              a {date(ds.at(-1)!, "dd/MM")}
             </h2>
-            {!!i && !locked && (
+            {plus(ds[0], -7) >= s.startDate && !locked && (
               <button
                 onClick={() =>
                   ask({
@@ -382,6 +388,17 @@ function Grid({ source }: { source: Schedule }) {
               <thead>
                 <tr>
                   <th>Funcionário</th>
+                  {i === 0 &&
+                    previous.map(({ day }) => (
+                      <th
+                        key={day}
+                        scope="col"
+                        className={css.previous}
+                        title="Mês anterior · Somente leitura"
+                      >
+                        {date(day, "EEE dd/MM")}
+                      </th>
+                    ))}
                   {ds.map((d) => (
                     <th
                       key={d}
@@ -441,6 +458,25 @@ function Grid({ source }: { source: Schedule }) {
                         </div>
                       )}
                     </td>
+                    {i === 0 &&
+                      previous.map(({ day, entryFor }) => {
+                        const entry = entryFor(p.employeeId);
+                        return (
+                          <td
+                            key={day}
+                            className={css.previous}
+                            title={
+                              entry
+                                ? "Mês anterior · Somente leitura"
+                                : "Sem registro finalizado para este dia"
+                            }
+                          >
+                            <span style={{ borderLeftColor: color(entry) }}>
+                              {entry ? label(entry) : "—"}
+                            </span>
+                          </td>
+                        );
+                      })}
                     {ds.map((d) => {
                       const k = key(p.employeeId, d),
                         v = s.entries[k],
@@ -479,7 +515,10 @@ function Grid({ source }: { source: Schedule }) {
             </table>
           </div>
           <details>
-            <summary>Resumo semanal</summary>
+            <summary>
+              Resumo semanal
+              {i === 0 && previous.length > 0 ? " · somente dias do mês" : ""}
+            </summary>
             <div className="scroll">
               <table>
                 <thead>

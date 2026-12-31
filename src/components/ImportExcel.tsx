@@ -6,21 +6,15 @@ import {
   date,
   key,
   label,
-  periods,
+  checkMonthlyAvailability,
   snapshot,
   work,
   type Entry,
+  type Schedule,
 } from "@/domain";
-import {
-  draft,
-  matchPeople,
-  parseSheet,
-  importOptions,
-  readExcel,
-  type Parsed,
-  type Sheet,
-} from "@/excel";
-import { importDrafts, newId } from "@/firebase";
+import { draft, matchPeople, monthlySheet, readExcel } from "@/excel";
+import { commit, monthlyId } from "@/firebase";
+import { checkImport } from "@/importValidation";
 import { saveScheduleChange } from "@/alerts";
 import { Modal, useStore } from "./Shell";
 import css from "./ImportExcel.module.css";
@@ -45,53 +39,30 @@ function Importer({ close }: { close: () => void }) {
     [drag, setDrag] = useState(false),
     [error, setError] = useState(""),
     [filename, setFilename] = useState("");
-  const [sheets, setSheets] = useState<Sheet[]>([]),
-    [sheet, setSheet] = useState(0),
-    [parsed, setParsed] = useState<Parsed>();
+  const [source, setSource] = useState<ReturnType<typeof monthlySheet>>();
+  const parsed = source?.parsed,
+    range = source?.range;
   const [mapping, map] = useState<Record<string, string>>({}),
     [choices, changeChoices] = useState<Record<string, string>>({}),
-    [index, select] = useState(0),
     [name, rename] = useState("");
-  const options = parsed ? importOptions(parsed.days) : [],
-    range = options[index];
-  const multiple = range?.parts.length > 1;
-  function choose(list: Sheet[], i: number) {
-    setSheet(i);
+  async function load(f?: File) {
+    if (!f || busy) return;
+    setBusy(true);
+    setSource(undefined);
     changeChoices({});
-    setParsed(undefined);
-    setError("");
-    select(0);
     rename("");
+    setError("");
+    setFilename(f.name);
     try {
-      const result = parseSheet(list[i].rows, data.shifts);
-      if (!importOptions(result.days).length)
-        throw Error(
-          "Não encontrei uma semana completa com datas consecutivas.",
-        );
-      setParsed(result);
-      map(matchPeople(result, data.employees));
+      const result = monthlySheet(await readExcel(f), data.shifts);
+      checkMonthlyAvailability(data.schedules, result.range.start.slice(0, 7));
+      setSource(result);
+      map(matchPeople(result.parsed, data.employees));
     } catch (e) {
       setError(
         e instanceof Error && !(e instanceof RangeError)
           ? e.message
-          : "Confira as datas da planilha.",
-      );
-    }
-  }
-  async function load(f?: File) {
-    if (!f || busy) return;
-    setBusy(true);
-    setSheets([]);
-    setParsed(undefined);
-    setError("");
-    setFilename(f.name);
-    try {
-      const list = await readExcel(f);
-      setSheets(list);
-      choose(list, 0);
-    } catch {
-      setError(
-        "Não foi possível ler o arquivo. Use um .xlsx de até 5 MB, sem senha.",
+          : "Confira o arquivo e as datas da planilha.",
       );
     } finally {
       setBusy(false);
@@ -120,47 +91,41 @@ function Importer({ close }: { close: () => void }) {
   const pending = values.filter((e) => !e).length;
   const issues =
     parsed?.issues.filter((x) => range?.days.includes(x.slice(0, 10))) || [];
-  const title = range
-    ? "Escala " + date(range.start, "dd/MM") + " a " + date(range.days.at(-1)!)
-    : "";
-  const overlap =
-    range &&
-    data.schedules.some(
-      (s) => s.startDate <= range.days.at(-1)! && s.endDate >= range.start,
-    );
+  const title = range ? "Escala de " + date(range.start, "MMMM 'de' yyyy") : "";
+  let candidate: Schedule | undefined;
+  let problems: string[] = [];
+  if (range && parsed && mapped && !pending) {
+    try {
+      const s = draft(
+        { ...parsed, entries },
+        range,
+        mapping,
+        data.employees,
+        name.trim() || title,
+        monthlyId(range.start),
+      );
+      s.publicNotes = data.settings.notes;
+      problems = checkImport(s, data);
+      if (!problems.length) candidate = s;
+    } catch (e) {
+      problems = [e instanceof Error ? e.message : "Confira os registros."];
+    }
+  }
+  const preview = candidate ? Object.values(candidate.entries) : values;
   async function save() {
-    if (!parsed || !range || !mapped || busy) return;
+    if (!candidate || busy) return;
+    const s = candidate;
     setBusy(true);
     try {
-      const drafts = range.parts.map((part) =>
-        draft(
-          { ...parsed, entries },
-          part,
-          mapping,
-          data.employees,
-          multiple
-            ? (name.trim() || "Escala") +
-                " · " +
-                date(part.start, "dd/MM") +
-                " a " +
-                date(part.days.at(-1)!)
-            : name.trim() || title,
-          newId(),
-        ),
-      );
       await saveScheduleChange(
-        () => importDrafts(drafts),
+        () => commit(s),
         refresh,
-        multiple
-          ? drafts.length + " escalas semanais importadas!"
-          : "Escala importada!",
+        "Escala mensal importada!",
         () => {
           close();
-          if (!multiple) router.push("/escalas/" + drafts[0].id);
+          router.push("/escalas/" + s.id);
         },
       );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Confira as associações.");
     } finally {
       setBusy(false);
     }
@@ -207,79 +172,34 @@ function Importer({ close }: { close: () => void }) {
         </button>
         {!filename && (
           <p>
+            Envie apenas um mês completo por arquivo, do primeiro ao último dia.
             Use o modelo do posto, com uma coluna de horário ao lado de cada
             data e registros como “Luiz trabalha” ou “Luiz folga”. O arquivo é
             lido no navegador.
           </p>
-        )}
-        {sheets.length > 1 && (
-          <label>
-            Aba
-            <select
-              disabled={busy}
-              value={sheet}
-              onChange={(e) => choose(sheets, Number(e.target.value))}
-            >
-              {sheets.map((s, i) => (
-                <option key={i} value={i}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
         )}
         {error && <p role="alert">{error}</p>}
         {range && parsed && (
           <>
             <div className="grid">
               <label>
-                {multiple ? "Prefixo dos nomes" : "Nome da escala"}
+                Nome da escala
                 <input
                   disabled={busy}
                   maxLength={120}
                   value={name}
-                  placeholder={multiple ? "Escala" : title}
+                  placeholder={title}
                   onChange={(e) => rename(e.target.value)}
                 />
               </label>
               <label>
-                Período a importar
-                <select
-                  disabled={busy}
-                  value={index}
-                  onChange={(e) => select(Number(e.target.value))}
-                >
-                  {options.map((r, i) => (
-                    <option key={i} value={i}>
-                      {r.parts.length > 1
-                        ? "Todas as semanas"
-                        : periods[r.period]}{" "}
-                      · {date(r.start)} a {date(r.days.at(-1)!)}
-                    </option>
-                  ))}
-                </select>
+                Período mensal
+                <input
+                  readOnly
+                  value={date(range.start) + " a " + date(range.days.at(-1)!)}
+                />
               </label>
             </div>
-            {multiple && (
-              <p>
-                Serão criados <b>{range.parts.length} rascunhos semanais</b>{" "}
-                para as {range.days.length} datas. Cada nome incluirá o período
-                da semana.
-              </p>
-            )}
-            {range.days.length < parsed.days.length && (
-              <p className="warn">
-                Somente os {range.days.length} dias selecionados serão
-                importados. A aba contém {parsed.days.length} datas.
-              </p>
-            )}
-            {overlap && (
-              <p className="warn">
-                Já há escalas neste período. A importação criará novos registros
-                sem substituir os existentes. Confira as datas para evitar
-                duplicidades.
-              </p>
-            )}
             <h3>Confira os funcionários</h3>
             <div className="grid">
               {people.map(([id, n]) => (
@@ -308,10 +228,25 @@ function Importer({ close }: { close: () => void }) {
               </p>
             )}
             <b>
-              {values.filter(work).length} turnos ·{" "}
-              {values.filter((e) => e?.type === "DAY_OFF").length} folgas ·{" "}
+              {preview.filter(work).length} turnos ·{" "}
+              {preview.filter((e) => e?.type === "DAY_OFF").length} folgas ·{" "}
               {pending} {pending === 1 ? "pendência" : "pendências"}
             </b>
+            {pending > 0 && (
+              <p role="alert" className="warn">
+                Complete todas as pendências na tabela antes de importar.
+              </p>
+            )}
+            {problems.length > 0 && (
+              <div role="alert" className="warn">
+                <strong>Confira a escala antes de importar</strong>
+                <ul className={css.errors}>
+                  {problems.map((msg) => (
+                    <li key={msg}>{msg}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className={css.preview}>
               <table>
                 <thead>
@@ -331,7 +266,10 @@ function Importer({ close }: { close: () => void }) {
                       <td>{date(d, "dd/MM")}</td>
                       {people.map(([id, n]) => {
                         const cell = key(id, d);
-                        const e = parsed.entries.get(cell);
+                        const e = parsed.entries.has(cell)
+                          ? (candidate?.entries[key(mapping[id], d)] ??
+                            parsed.entries.get(cell))
+                          : undefined;
                         return (
                           <td
                             key={id}
@@ -384,9 +322,9 @@ function Importer({ close }: { close: () => void }) {
               </details>
             )}
             <small>
-              Horários iguais aos de um único turno ativo usam o intervalo
-              cadastrado. Os demais ficam personalizados, sem intervalo
-              definido. Complete as pendências no editor antes de finalizar.
+              Use os turnos ativos nos dias comuns e o horário de domingo nos
+              plantões. Para indicar um feriado adicional, escreva “feriado”
+              após a data.
             </small>
           </>
         )}
@@ -397,12 +335,10 @@ function Importer({ close }: { close: () => void }) {
           {range && (
             <button
               className="primary"
-              disabled={!mapped || busy}
+              disabled={!candidate || busy}
               onClick={save}
             >
-              {multiple
-                ? "Importar " + range.parts.length + " semanas"
-                : "Confirmar importação"}
+              Confirmar importação
             </button>
           )}
           {busy && <span role="status">Processando…</span>}

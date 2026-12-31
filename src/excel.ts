@@ -8,7 +8,7 @@ import {
   snapshot,
   valid,
   type Entry,
-  type Period,
+  date,
   type Person,
   type Schedule,
   type Shift,
@@ -109,6 +109,8 @@ export async function readExcel(file: File): Promise<Sheet[]> {
 }
 
 function headerDate(value: string) {
+  const isoDate = value.match(/^(\d{4}-\d{2}-\d{2})(?:T|\s|$)/)?.[1];
+  if (isoDate) return plus(isoDate, 0);
   const m = value.match(/^(\d{1,2})[/-](\d{1,2})[/-]0?(\d{4})(?:\s|$)/);
   if (!m)
     return /^\d{5}$/.test(value)
@@ -137,7 +139,56 @@ export function parseHours(text: string, shifts: Shift[]): Entry | undefined {
     ? snapshot(matches[0])
     : { ...hours, type: "CUSTOM", breakMinutes: null, color: "#003da5" };
 }
+function rowDates(row: Row) {
+  const header = new Map<number, string>();
+  for (const [col, value] of Object.entries(row)) {
+    if (
+      normalize(row[+col - 1] || "") !== "horario" &&
+      !value.includes("/") &&
+      !value.includes("-")
+    )
+      continue;
+    const d = headerDate(value);
+    if (d) header.set(+col, d);
+  }
+  return header;
+}
+
+export function monthlyRange(days: string[]) {
+  if (!days.length) throw Error("Nenhuma data encontrada.");
+  const month = days[0].slice(0, 7);
+  if (days.some((d) => d.slice(0, 7) !== month))
+    throw Error(
+      "O arquivo contém meses ou anos diferentes. Envie apenas um mês por arquivo, inclusive nas outras abas.",
+    );
+  const start = month + "-01",
+    expected = dates(start, "MONTHLY");
+  const missing = expected.filter((d) => !days.includes(d));
+  if (missing.length)
+    throw Error(
+      "Envie o mês completo. Faltam as datas: " +
+        missing.map((d) => date(d, "dd/MM")).join(", ") +
+        ".",
+    );
+  if (days.length !== expected.length)
+    throw Error("Há datas repetidas na planilha.");
+  return { start, days: expected, period: "MONTHLY" as const };
+}
+
+export function monthlySheet(sheets: Sheet[], shifts: Shift[]) {
+  const rows = sheets.flatMap((sheet) => {
+    const first = sheet.rows.findIndex((row) => rowDates(row).size > 0);
+    return first < 0 ? [] : sheet.rows.slice(first);
+  });
+  const range = monthlyRange(
+    rows.flatMap((row) => [...rowDates(row).values()]),
+  );
+  const parsed = parseSheet(rows, shifts);
+  return { parsed, range };
+}
+
 export function parseSheet(rows: Row[], shifts: Shift[]) {
+  const marked = new Set<string>();
   const days = new Set<string>(),
     people = new Map<string, string>(),
     entries = new Map<string, Entry>(),
@@ -145,17 +196,9 @@ export function parseSheet(rows: Row[], shifts: Shift[]) {
   const issues: string[] = [];
   let columns = new Map<number, string>();
   for (const row of rows) {
-    const header = new Map<number, string>();
-    for (const [col, value] of Object.entries(row)) {
-      const d = headerDate(value);
-      if (
-        d &&
-        (normalize(row[+col - 1] || "") === "horario" ||
-          value.includes("/") ||
-          value.includes("-"))
-      )
-        header.set(+col, d);
-    }
+    const header = rowDates(row);
+    for (const [col, d] of header)
+      if (/\bferiado\b/i.test(row[col])) marked.add(d);
     if (header.size) {
       columns = header;
       for (const d of columns.values()) days.add(d);
@@ -205,33 +248,9 @@ export function parseSheet(rows: Row[], shifts: Shift[]) {
     throw Error(
       "Não encontrei pares de horário e data com registros como “Luiz trabalha” ou “Luiz folga”.",
     );
-  return { days: sorted, people, entries, issues };
+  return { days: sorted, people, entries, issues, marked };
 }
 export type Parsed = ReturnType<typeof parseSheet>;
-export function ranges(days: string[]) {
-  const options: { start: string; period: Period; days: string[] }[] = [];
-  function add(start: string, period: Period) {
-    const range = dates(start, period);
-    if (range.every((d) => days.includes(d)))
-      options.push({ start, period, days: range });
-  }
-  for (const d of days) if (d.endsWith("-01")) add(d, "MONTHLY");
-  if (days.length === 21) add(days[0], "THREE_WEEKS");
-  if (days.length === 14) add(days[0], "BIWEEKLY");
-  for (let i = 0; i < days.length; i += 7) add(days[i], "WEEKLY");
-  return options;
-}
-export function importOptions(days: string[]) {
-  const periods = ranges(days);
-  const options = periods.map((period) => ({ ...period, parts: [period] }));
-  const weeks = periods.filter((p) => p.period === "WEEKLY");
-  if (weeks.length > 1 && weeks.length * 7 === days.length) {
-    const all = { ...weeks[0], days, parts: weeks };
-    if (periods.some((p) => p.days.length === days.length)) options.push(all);
-    else options.unshift(all);
-  }
-  return options;
-}
 export function matchPeople(parsed: Parsed, employees: Person[]) {
   return Object.fromEntries(
     [...parsed.people.keys()].map((id) => {
@@ -245,7 +264,7 @@ export function matchPeople(parsed: Parsed, employees: Person[]) {
 }
 export function draft(
   parsed: Parsed,
-  range: ReturnType<typeof ranges>[number],
+  range: ReturnType<typeof monthlyRange>,
   mapping: Record<string, string>,
   employees: Person[],
   name: string,
@@ -260,7 +279,7 @@ export function draft(
     participants.push(member(p, participants.length));
     for (const d of range.days) {
       const e = parsed.entries.get(key(person, d));
-      if (e) entries[key(p.id, d)] = e;
+      if (e) entries[key(p.id, d)] = { ...e };
     }
   }
   return {
@@ -273,7 +292,7 @@ export function draft(
     entries,
     status: "DRAFT",
     revision: 0,
-    days: {},
+    days: Object.fromEntries([...parsed.marked].map((d) => [d, "Feriado"])),
     privateNotes: "",
     publicNotes: "",
   };

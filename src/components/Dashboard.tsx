@@ -1,11 +1,11 @@
 import { useState, useEffect } from "react";
+import Automatic from "./Automatic";
 import Link from "next/link";
 import {
   Users,
   Clock,
   CalendarDays,
   Coffee,
-  Plus,
   UserPlus,
 } from "lucide-react";
 import { useStore } from "./Shell";
@@ -96,10 +96,7 @@ export default function Dashboard() {
             <UserPlus size={16} />
             Cadastrar funcionário
           </Link>
-          <Link className="btn primary" href="/escalas/nova">
-            <Plus size={17} />
-            Nova escala
-          </Link>
+          <Automatic />
         </div>
       </header>
       <div className={css.cards}>

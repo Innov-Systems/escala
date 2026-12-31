@@ -7,6 +7,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
+  where,
   runTransaction,
   type Transaction,
   serverTimestamp,
@@ -15,6 +17,9 @@ import {
 } from "firebase/firestore";
 import {
   defaults,
+  checkMonthlyAvailability,
+  clock,
+  endedSchedules,
   type Schedule,
   type Data,
   type Shift,
@@ -130,9 +135,23 @@ export function removeItem(v: Person | Shift, data: Data) {
 }
 export async function commit(s: Schedule, old?: Schedule, remove = false) {
   const ref = doc(db, "schedules", s.id);
+  if (!old && s.period === "MONTHLY") {
+    // Também confere as escalas antigas, criadas com IDs aleatórios.
+    const existing = await getDocs(
+      query(collection(db, "schedules"), where("startDate", "==", s.startDate)),
+    );
+    checkMonthlyAvailability(
+      existing.docs.map((doc) => doc.data() as Schedule),
+      s.startDate.slice(0, 7),
+    );
+  }
   const revision = s.revision + 1;
   await runTransaction(db, async (tx) => {
     const head = await tx.get(ref);
+    if (!old && s.period === "MONTHLY" && head.exists())
+      throw Error(
+        "Já existe uma escala mensal para este mês. Atualize a lista de escalas.",
+      );
     if ((head.data()?.revision ?? 0) !== s.revision)
       throw Error("Conflito de versão");
     writeSchedule(tx, s, old, remove, head.data()?.createdAt);
@@ -140,20 +159,33 @@ export async function commit(s: Schedule, old?: Schedule, remove = false) {
   return { ...s, revision };
 }
 
-// Read all heads before writing so a failed import never leaves partial weeks.
-export async function importDrafts(drafts: Schedule[]) {
+export const monthlyId = (start: string) => "mensal-" + start.slice(0, 7);
+
+export async function deleteEndedSchedules(
+  month: string,
+  schedules: Schedule[],
+) {
   if (
-    !drafts.length ||
-    drafts.some((s) => s.status !== "DRAFT" || s.revision !== 0) ||
-    new Set(drafts.map((s) => s.id)).size !== drafts.length
+    !schedules.length ||
+    endedSchedules(month, schedules, clock().today).length !== schedules.length
   )
-    throw Error("Rascunhos inválidos");
+    throw Error("Período inválido");
   await runTransaction(db, async (tx) => {
     const heads = await Promise.all(
-      drafts.map((s) => tx.get(doc(db, "schedules", s.id))),
+      schedules.map((s) => tx.get(doc(db, "schedules", s.id))),
     );
-    if (heads.some((head) => head.exists())) throw Error("Escala já existente");
-    for (const s of drafts) writeSchedule(tx, s);
+    for (const [i, head] of heads.entries()) {
+      const current = head.data(),
+        s = schedules[i];
+      if (
+        !current ||
+        current.revision !== s.revision ||
+        current.startDate !== s.startDate ||
+        current.endDate !== s.endDate
+      )
+        throw Error("Escala alterada");
+    }
+    for (const s of schedules) writeSchedule(tx, s, s, true);
   });
 }
 

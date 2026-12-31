@@ -1,0 +1,58 @@
+﻿dialog:has(.generator) {
+  width: min(740px, 94vw);
+}
+.generator {
+  grid-template-columns: minmax(0, 1fr);
+}
+.generator fieldset {
+  border: 1px solid #dbe6f5;
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+.generator legend {
+  font-weight: 600;
+  font-size: 14px;
+}
+.generator fieldset label {
+  display: flex;
+  align-items: center;
+}
+.generator small {
+  line-height: 1.6;
+}
+.duties {
+  background: #f1f6ff;
+  border-radius: 12px;
+  padding: 10px 16px;
+}
+.duties div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+.preview {
+  overflow: auto;
+  max-height: 36vh;
+  white-space: nowrap;
+  margin-top: 12px;
+}
+.preview th {
+  position: sticky;
+  top: 0;
+}
+.preview td {
+  padding: 10px;
+}
+
+.period {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(96px, 1fr);
+  gap: 12px;
+}
+.period select {
+  width: 100%;
+  min-width: 0;
+}

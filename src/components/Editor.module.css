@@ -72,3 +72,19 @@
 .menu button {
   justify-content: flex-start;
 }
+
+.table .previous {
+  background: #f1f4f8;
+  color: #59697e;
+  font-size: 12px;
+}
+.previous span {
+  display: grid;
+  align-items: center;
+  min-height: 46px;
+  padding: 8px 10px;
+  border-left: 3px solid;
+  border-radius: 9px;
+  background: #e9eef5;
+  filter: saturate(45%);
+}
