@@ -61,7 +61,9 @@ export async function saveScheduleChange(
   } catch (e) {
     await showProblem(
       "Não foi possível salvar a escala",
-      e instanceof Error && e.message.startsWith("Já existe uma escala mensal")
+      e instanceof Error &&
+        (e.message.startsWith("Já existe uma escala mensal") ||
+          e.message.startsWith("A escala anterior mudou"))
         ? e.message
         : "Confira a conexão e verifique se a escala foi alterada em outra sessão.",
     );

@@ -1,6 +1,6 @@
-﻿import {
+import { planRestDays } from "./restDays";
+import {
   differenceInCalendarWeeks,
-  differenceInCalendarDays,
   parseISO,
   startOfWeek,
   format,
@@ -22,6 +22,7 @@ import {
 } from "./domain";
 import { holidays } from "./holidays";
 
+export const cashierHours = { startTime: "08:00", endTime: "18:00" };
 export const isCashier = (p: Person) => /\bcaixa\b/i.test(p.position);
 export const isAttendant = (p: Person) =>
   !isCashier(p) && /frentista/i.test(p.position);
@@ -69,7 +70,12 @@ function historyFor(
   calendar: Record<string, string>,
 ) {
   const records = new Map<string, Schedule>();
-  for (const s of generationSources(sources, start.slice(0, 7))) {
+  for (const s of sources) {
+    if (
+      s.status === "DRAFT" &&
+      (s.period !== "MONTHLY" || s.endDate !== plus(start, -1))
+    )
+      continue;
     for (const day of dates(s.startDate, s.period)) {
       if (day >= start) continue;
       const previous = records.get(day);
@@ -106,7 +112,64 @@ function historyFor(
   return { records, lastSunday, lastHoliday };
 }
 
-export function generateMonth(
+export function generateMonth(data: Data, month: string, ids: string[]) {
+  if (!/^[1-9]\d{3}-(0[1-9]|1[012])$/.test(month))
+    throw Error("Selecione o mês.");
+  checkMonthlyAvailability(data.schedules, month);
+  const last = plus(month + "-01", -1);
+  const first = last.slice(0, 7) + "-01";
+  const previousName = date(first, "MMMM 'de' yyyy");
+  const targetName = date(month + "-01", "MMMM 'de' yyyy");
+  const previous = data.schedules.filter(
+    (s) => s.startDate <= last && s.endDate >= first,
+  );
+  const monthly = previous.find(
+    (s) =>
+      s.period === "MONTHLY" && s.startDate === first && s.endDate === last,
+  );
+  const required = monthly
+    ? [monthly]
+    : previous.filter((s) => s.status === "FINALIZED");
+  if (!required.length)
+    throw Error(
+      "Não é possível gerar " +
+        targetName +
+        ". Crie primeiro a escala de " +
+        previousName +
+        ".",
+    );
+  for (const d of dates(first, "MONTHLY")) {
+    const covered = required.some(
+      (s) =>
+        s.startDate <= d &&
+        s.endDate >= d &&
+        s.employees.length > 0 &&
+        s.employees.every((p) => !!s.entries[key(p.employeeId, d)]),
+    );
+    if (!covered)
+      throw Error(
+        "Complete a escala de " +
+          previousName +
+          " antes de gerar " +
+          targetName +
+          ". Confira os registros de " +
+          date(d) +
+          ".",
+      );
+  }
+  const sources = generationSources(data.schedules, month);
+  if (monthly?.status === "DRAFT") sources.push(monthly);
+  const result = buildMonth(data, month, ids, sources);
+  return {
+    ...result,
+    required,
+    previousName,
+    usingDraft: monthly?.status === "DRAFT",
+  };
+}
+
+// Montagem da grade, também utilizada na reconstrução de escalas antigas.
+export function buildMonth(
   data: Data,
   month: string,
   ids: string[],
@@ -129,6 +192,19 @@ export function generateMonth(
     );
   if (!shifts.length || shifts.some((t) => !valid(t)))
     throw Error("Confira os horários ativos antes de gerar a escala.");
+  const intermediate = shifts.find(
+    (shift) =>
+      shift.startTime === cashierHours.startTime &&
+      shift.endTime === cashierHours.endTime,
+  );
+  const cashierShift: Entry = intermediate
+    ? snapshot(intermediate)
+    : {
+        type: "CUSTOM",
+        ...cashierHours,
+        breakMinutes: null,
+        color: "#16a34a",
+      };
   const sunday = data.settings.opening[0];
   const special: Entry = {
     type: "CUSTOM",
@@ -180,16 +256,6 @@ export function generateMonth(
   const historicalDays = [...records.keys()]
     .filter((d) => d >= firstMonday)
     .sort();
-  if (
-    firstMonday < startDate &&
-    historicalDays.length !==
-      differenceInCalendarDays(parseISO(startDate), parseISO(firstMonday))
-  )
-    warnings.push(
-      "Histórico incompleto na semana de " +
-        date(firstMonday) +
-        ". Confira as folgas na virada do mês.",
-    );
   const holidayOwners = new Map<string, number>();
   let previous = lastHoliday;
   for (const d of holidayDates) {
@@ -258,6 +324,17 @@ export function generateMonth(
       if (worker >= 0) lastSunday[worker] = week[6];
       if (week.every((d, i) => d < startDate || fixed[i])) continue;
     }
+    const holiday = week.map(
+      (d, i) => !!calendar[d] || /feriado/i.test(fixed[i]?.days[d] ?? ""),
+    );
+    const recorded = (id: string, day: number) => {
+      const source = fixed[day];
+      if (!source) return;
+      const entry = source.entries[key(id, week[day])];
+      if (!entry && source.employees.some((m) => m.employeeId === id))
+        throw Error("Registro ausente em " + date(week[day]) + ".");
+      return entry;
+    };
     // Teste todas as distribuições de terça a quinta, preservando as
     // folgas já cumpridas, inclusive se o gestor as trocou manualmente.
     let off: number[][] | undefined;
@@ -272,32 +349,19 @@ export function generateMonth(
       const orders = [others, [...others].reverse()].flatMap((list) =>
         [0, 1, 2].map((n) => list.slice(n).concat(list.slice(0, n))),
       );
-      const rotation = orders.find((order) => {
-        if (order.some((i, j) => i === duty[j + 1])) return false;
-        const rest = [owner, ...order, owner];
-        return fixed.every((source, day) => {
-          if (!source || day > 4) return true;
-          return team.every((p, i) => {
-            const entry = source.entries[key(p.id, week[day])];
-            if (!entry && source.employees.some((m) => m.employeeId === p.id))
-              throw Error(
-                "Registro ausente em " +
-                  date(week[day]) +
-                  " para " +
-                  p.displayName +
-                  ".",
-              );
-            if (entry?.type === "DAY_OFF") return rest[day] === i;
-            return !work(entry) || rest[day] !== i;
-          });
-        });
-      });
-      if (!rotation) continue;
+      for (const order of orders) {
+        if (order.some((i, j) => i === duty[j + 1])) continue;
+        const regular = team.map((_, i) =>
+          i === owner ? [0, 4] : [order.indexOf(i) + 1, 6],
+        );
+        off = planRestDays(regular, holiday, (i, day) =>
+          recorded(team[i].id, day),
+        );
+        if (off) break;
+      }
+      if (!off) continue;
       duty[6] = owner;
       lastSunday[owner] = week[6];
-      off = team.map((_, i) =>
-        i === owner ? [0, 4] : [rotation.indexOf(i) + 1, 6],
-      );
       break;
     }
     if (!off)
@@ -307,6 +371,13 @@ export function generateMonth(
           ". Confira a escala anterior.",
       );
     const rests = off;
+    const cashierOff = planRestDays(
+      cashiers.map(() => [1, 6]),
+      holiday,
+      (i, day) => recorded(cashiers[i].id, day),
+    );
+    if (!cashierOff)
+      throw Error("Confira as folgas do caixa na semana de " + date(mon) + ".");
     week.forEach((d, day) => {
       if (d < startDate || d > endDate) return;
       if (calendar[d]) schedule.days[d] = calendar[d];
@@ -316,13 +387,12 @@ export function generateMonth(
             " · Dia fechado nas configurações. Confira o plantão.",
         );
       // A semana começa na segunda. O caixa não participa dos plantões.
-      for (const cashier of cashiers) {
-        schedule.entries[key(cashier.id, d)] =
-          day === 1 || day === 6
-            ? { type: "DAY_OFF" }
-            : calendar[d]
-              ? { type: "HOLIDAY" }
-              : snapshot(shifts[cycle(index + day, shifts.length)]);
+      for (const [i, cashier] of cashiers.entries()) {
+        schedule.entries[key(cashier.id, d)] = cashierOff[i].includes(day)
+          ? { type: "DAY_OFF" }
+          : calendar[d]
+            ? { type: "HOLIDAY" }
+            : { ...cashierShift };
       }
       const working = candidates.filter((i) => !rests[i].includes(day));
       team.forEach((person, i) => {

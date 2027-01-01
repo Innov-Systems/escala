@@ -1,3 +1,4 @@
+import ScheduleName from "./ScheduleName";
 import { useState, useRef } from "react";
 import { toast } from "react-toastify";
 import { Download, MessageCircle, Share2 } from "lucide-react";
@@ -72,7 +73,15 @@ function Sheet({
         <tbody>
           {s.employees.map((p) => (
             <tr key={p.employeeId}>
-              <td>{p.displayName}</td>
+              <td>
+                <ScheduleName
+                  person={p}
+                  start={ds[0]}
+                  end={ds.at(-1)!}
+                  shared
+                  colors={opts.colors}
+                />
+              </td>
               {ds.map((d) => {
                 const e = s.entries[key(p.employeeId, d)];
                 return (

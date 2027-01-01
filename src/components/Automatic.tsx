@@ -1,15 +1,15 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import ScheduleName from "./ScheduleName";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarPlus } from "lucide-react";
-import { clock, dates, date, label, key, work, type Schedule } from "@/domain";
+import { clock, dates, date, label, key, work } from "@/domain";
 import {
   finalizedWeeks,
-  generationSources,
   generateMonth,
   isCashier,
   isAttendant,
 } from "@/automatic";
-import { commit, hydrate, monthlyId } from "@/firebase";
+import { commit, monthlyId } from "@/firebase";
 import { saveScheduleChange } from "@/alerts";
 import { Modal, useStore } from "./Shell";
 import css from "./Automatic.module.css";
@@ -33,58 +33,20 @@ function Generator({ close }: { close: () => void }) {
   const people = data.employees.filter((p) => p.active);
   const attendants = people.filter(isAttendant);
   const cashiers = people.filter(isCashier);
-  const currentMonth = clock().today.slice(0, 7);
-  const [month, setMonth] = useState(currentMonth);
-  const [year, monthNumber] = month.split("-");
-  const currentYear = Number(currentMonth.slice(0, 4));
-  const years = new Set(
-    Array.from({ length: 16 }, (_, i) => currentYear - 5 + i),
-  );
-  for (const schedule of data.schedules)
-    years.add(Number(schedule.startDate.slice(0, 4)));
+  const [monthNumber, setMonthNumber] = useState("");
+  const [year, setYear] = useState("");
+  const month = year && monthNumber ? year + "-" + monthNumber : "";
+  const currentYear = Number(clock().today.slice(0, 4));
+  const years = Array.from({ length: 11 }, (_, i) => currentYear + i);
   const [ids, setIds] = useState(() =>
     [...attendants, ...cashiers].map((p) => p.id),
   );
   const [busy, setBusy] = useState(false);
-  const sources = useMemo(
-    () => generationSources(data.schedules, month),
-    [data.schedules, month],
-  );
-  const preserved = finalizedWeeks(sources, month);
-  const [loaded, setLoaded] = useState<{
-    sources: Schedule[];
-    weeks?: Schedule[];
-  }>();
-  useEffect(() => {
-    if (!sources.length) return;
-    let active = true;
-    Promise.all(sources.map(hydrate))
-      .then((weeks) => {
-        if (active) setLoaded({ sources, weeks });
-      })
-      .catch(() => {
-        if (active) setLoaded({ sources });
-      });
-    return () => {
-      active = false;
-    };
-  }, [sources]);
-  const loading = sources.length > 0 && loaded?.sources !== sources;
-  let result;
+  const preserved = month ? finalizedWeeks(data.schedules, month) : [];
+  let result: ReturnType<typeof generateMonth> | undefined;
   let error;
   try {
-    if (!loading) {
-      if (sources.length && !loaded?.weeks)
-        throw Error(
-          "Não foi possível carregar as escalas finalizadas. Reabra o gerador para tentar novamente.",
-        );
-      result = generateMonth(
-        data,
-        month,
-        ids,
-        sources.length ? loaded?.weeks : [],
-      );
-    }
+    if (month) result = generateMonth(data, month, ids);
   } catch (e) {
     error = e instanceof Error ? e.message : "Não foi possível gerar a escala.";
   }
@@ -93,7 +55,7 @@ function Generator({ close }: { close: () => void }) {
     s &&
     data.schedules.some(
       (other) =>
-        !sources.includes(other) &&
+        !preserved.includes(other) &&
         other.startDate <= s.endDate &&
         other.endDate >= s.startDate,
     );
@@ -109,11 +71,11 @@ function Generator({ close }: { close: () => void }) {
         className={css.generator}
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!s || busy) return;
+          if (!s || !result || busy) return;
           setBusy(true);
           const id = monthlyId(s.startDate);
           await saveScheduleChange(
-            () => commit({ ...s, id }),
+            () => commit({ ...s, id }, undefined, false, result.required),
             refresh,
             "Escala gerada em rascunho!",
             () => {
@@ -130,11 +92,13 @@ function Generator({ close }: { close: () => void }) {
             <select
               disabled={busy}
               value={monthNumber}
-              onChange={(e) => setMonth(year + "-" + e.target.value)}
+              onChange={(e) => setMonthNumber(e.target.value)}
+              required
             >
+              <option value="">Selecione o mês</option>
               {Array.from({ length: 12 }, (_, i) => {
                 const number = String(i + 1).padStart(2, "0");
-                const name = date(year + "-" + number + "-01", "MMMM");
+                const name = date(currentYear + "-" + number + "-01", "MMMM");
                 return (
                   <option key={number} value={number}>
                     {name[0].toUpperCase() + name.slice(1)}
@@ -148,13 +112,13 @@ function Generator({ close }: { close: () => void }) {
             <select
               disabled={busy}
               value={year}
-              onChange={(e) => setMonth(e.target.value + "-" + monthNumber)}
+              onChange={(e) => setYear(e.target.value)}
+              required
             >
-              {[...years]
-                .sort((a, b) => a - b)
-                .map((y) => (
-                  <option key={y}>{y}</option>
-                ))}
+              <option value="">Selecione o ano</option>
+              {years.map((y) => (
+                <option key={y}>{y}</option>
+              ))}
             </select>
           </label>
         </div>
@@ -165,7 +129,7 @@ function Generator({ close }: { close: () => void }) {
             <fieldset key={cashier ? "cashier" : "attendant"} disabled={busy}>
               <legend>
                 {cashier
-                  ? "Caixa · Folgas fixas na terça e no domingo"
+                  ? "Caixa · 08:00 às 18:00 · Folgas na terça e no domingo"
                   : `Frentistas (${group.filter((p) => ids.includes(p.id)).length}/4)`}
               </legend>
               <div className="row">
@@ -189,7 +153,6 @@ function Generator({ close }: { close: () => void }) {
             </fieldset>
           );
         })}
-        {loading && <div role="status">Carregando escalas finalizadas…</div>}
         {error && (
           <div className="warn" role="alert">
             {error}
@@ -197,6 +160,12 @@ function Generator({ close }: { close: () => void }) {
         )}
         {s && (
           <>
+            {result?.usingDraft && (
+              <small>
+                Histórico de {result.previousName} · usando a escala em
+                rascunho.
+              </small>
+            )}
             {result?.historicalDays.length ? (
               <div className={css.duties}>
                 Folgas já consideradas nesta semana:{" "}
@@ -231,8 +200,8 @@ function Generator({ close }: { close: () => void }) {
             <small>
               Quem trabalha no domingo folga na segunda e na sexta da mesma
               semana. Os demais frentistas folgam no domingo e em um dia de
-              terça a quinta, em rodízio. Os feriados dão descanso adicional sem
-              substituir as folgas.
+              terça a quinta, em rodízio. Quando a folga coincide com um
+              feriado, ela passa para outro dia da mesma semana.
             </small>
             <strong>
               Domingos e feriados · {sunday.start} às {sunday.end}
@@ -240,20 +209,23 @@ function Generator({ close }: { close: () => void }) {
             <div className={css.duties}>
               {dates(s.startDate, s.period)
                 .filter((d) => s.days[d] || date(d, "i") === "7")
-                .map((d) => (
-                  <div key={d}>
-                    <span>
-                      {date(d, "dd/MM")} · {s.days[d] || "Domingo"}
-                    </span>
-                    <b>
-                      {
-                        s.employees.find((p) =>
-                          work(s.entries[key(p.employeeId, d)]),
-                        )?.displayName
-                      }
-                    </b>
-                  </div>
-                ))}
+                .map((d) => {
+                  const person = s.employees.find((p) =>
+                    work(s.entries[key(p.employeeId, d)]),
+                  );
+                  return (
+                    <div key={d}>
+                      <span>
+                        {date(d, "dd/MM")} · {s.days[d] || "Domingo"}
+                      </span>
+                      {person && (
+                        <b>
+                          <ScheduleName person={person} start={d} end={d} />
+                        </b>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
             {overlap && (
               <div className="warn">
@@ -276,7 +248,13 @@ function Generator({ close }: { close: () => void }) {
                     <tr>
                       <th>Dia</th>
                       {s.employees.map((p) => (
-                        <th key={p.employeeId}>{p.displayName}</th>
+                        <th key={p.employeeId}>
+                          <ScheduleName
+                            person={p}
+                            start={s.startDate}
+                            end={s.endDate}
+                          />
+                        </th>
                       ))}
                     </tr>
                   </thead>

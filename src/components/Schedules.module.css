@@ -48,63 +48,34 @@
   margin: 0 clamp(6px, 2vw, 16px) 14px;
 }
 
-.past {
-  position: relative;
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 18px;
+  border-bottom: 1px solid #d6e1f1;
 }
-.past .month,
-.past .month > summary {
-  background: #eef1f5;
-  border-color: #d6dde6;
-  color: #475569;
+.tabs a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px clamp(6px, 2vw, 18px);
+  border-bottom: 3px solid transparent;
+  color: #50617c;
+  font-size: 14px;
+  font-weight: 600;
 }
-.past .month > summary:hover {
-  background: #e5eaf1;
+.tabs a:hover {
+  background: #eaf1ff;
+  text-decoration: none;
 }
-.past .count {
-  background: #dce3ec;
-  color: #425269;
+.tabs a[aria-current] {
+  color: #003b91;
+  border-color: #003da5;
 }
-.closed {
-  font-size: 12px;
-  font-weight: 500;
-}
-.past:has(.deleteMonth) summary {
-  padding-right: 130px;
-}
-.deleteMonth {
-  position: absolute;
-  right: 16px;
-  top: 12px;
-}
-@media (max-width: 700px) {
-  .past .month > summary {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 5px 8px;
-    padding: 12px;
-  }
-  .past:has(.deleteMonth) summary {
-    padding-right: 64px;
-  }
-  .past summary > svg:first-child,
-  .deleteMonth span {
-    display: none;
-  }
-  .past .title {
-    font-size: 15px;
-  }
-  .past .count {
-    grid-row: 2;
-    grid-column: 2;
-  }
-  .past summary > svg:last-child {
-    grid-row: 1;
-    grid-column: 2;
-    justify-self: end;
-  }
-  .deleteMonth {
-    right: 9px;
-    top: 18px;
-    padding: 8px 11px;
+@media (max-width: 390px) {
+  .tabs a {
+    font-size: 13px;
+    gap: 4px;
   }
 }

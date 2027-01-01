@@ -1,3 +1,5 @@
+import HolidayCalendar from "./HolidayCalendar";
+import VacationButton, { VacationStatus } from "./Vacation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Plus, Pencil, Trash2 } from "lucide-react";
@@ -280,7 +282,7 @@ export default function Catalog({ shifts = false }: { shifts?: boolean }) {
           {shifts ? "Novo horário" : "Cadastrar funcionário"}
         </button>
       </header>
-      <section>
+      <section className={shifts ? css.shifts : undefined}>
         <header>
           <input
             type="search"
@@ -328,6 +330,7 @@ export default function Catalog({ shifts = false }: { shifts?: boolean }) {
                       .filter(Boolean)
                       .join(" · ")}
               </p>
+              {"displayName" in v && <VacationStatus person={v} />}
             </div>
             <div className="row">
               <button
@@ -343,6 +346,7 @@ export default function Catalog({ shifts = false }: { shifts?: boolean }) {
               >
                 {v.active ? "Ativo" : "Inativo"}
               </button>
+              {"displayName" in v && <VacationButton person={v} />}
               <button onClick={() => set(v)}>
                 <Pencil size={15} />
                 Editar
@@ -358,6 +362,7 @@ export default function Catalog({ shifts = false }: { shifts?: boolean }) {
           </div>
         ))}
       </section>
+      {shifts && <HolidayCalendar />}
       {edit !== undefined && (
         <Edit
           shifts={shifts}

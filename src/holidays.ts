@@ -15,18 +15,32 @@ function easter(year: number) {
 
 // Calendário nacional e datas locais de Sertaneja (PR).
 // https://www.turismo.pr.gov.br/Pagina/Datas-Civis-e-Dias-de-Padroeiros
+const municipal = {
+  "06-13": "Santo Antônio · Sertaneja",
+  "12-14": "Aniversário de Sertaneja",
+};
+
+export function holidayCalendar(year: number) {
+  return Object.entries(holidays(year))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, name]) => ({
+      day,
+      name,
+      local: Object.hasOwn(municipal, day.slice(5)),
+    }));
+}
+
 export function holidays(year: number): Record<string, string> {
   const fixed = {
     "01-01": "Confraternização Universal",
     "04-21": "Tiradentes",
     "05-01": "Dia do Trabalho",
-    "06-13": "Santo Antônio · Sertaneja",
+    ...municipal,
     "09-07": "Independência do Brasil",
     "10-12": "Nossa Senhora Aparecida",
     "11-02": "Finados",
     "11-15": "Proclamação da República",
     "11-20": "Consciência Negra",
-    "12-14": "Aniversário de Sertaneja",
     "12-25": "Natal",
   };
   return {

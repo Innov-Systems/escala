@@ -1,3 +1,4 @@
+import ScheduleName from "./ScheduleName";
 import { useRef, useState } from "react";
 import { FileSpreadsheet, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -252,12 +253,25 @@ function Importer({ close }: { close: () => void }) {
                 <thead>
                   <tr>
                     <th>Data</th>
-                    {people.map(([id, n]) => (
-                      <th key={id}>
-                        {data.employees.find((p) => p.id === mapping[id])
-                          ?.displayName || n}
-                      </th>
-                    ))}
+                    {people.map(([id, n]) => {
+                      const person = candidate?.employees.find(
+                        (p) => p.employeeId === mapping[id],
+                      );
+                      return (
+                        <th key={id}>
+                          {person ? (
+                            <ScheduleName
+                              person={person}
+                              start={range.start}
+                              end={range.days.at(-1)!}
+                            />
+                          ) : (
+                            data.employees.find((p) => p.id === mapping[id])
+                              ?.displayName || n
+                          )}
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>

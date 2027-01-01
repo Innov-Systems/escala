@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CalendarDays, ChevronDown, Trash2 } from "lucide-react";
-import { clock, endedSchedules, date, periods, type Schedule } from "@/domain";
-import { commit, deleteEndedSchedules } from "@/firebase";
+import { CalendarDays, ChevronDown, Archive } from "lucide-react";
+import { clock, isArchived, date, periods, type Schedule } from "@/domain";
+import { commit } from "@/firebase";
 import { confirmChange, saveScheduleChange, showProblem } from "@/alerts";
 import { Modal, useStore } from "./Shell";
 import Create from "./Create";
@@ -38,14 +38,17 @@ export function Finalize({ s }: { s: Schedule }) {
     </button>
   );
 }
-export default function Schedules() {
+export default function Schedules({
+  archived = false,
+}: {
+  archived?: boolean;
+}) {
   const { data, refresh } = useStore(),
     [month, m] = useState(""),
     [year, y] = useState(""),
     [status, set] = useState(""),
     [copy, dup] = useState<Schedule>();
   const [today, setToday] = useState(() => clock().today);
-  const [deleting, setDeleting] = useState(false);
   useEffect(() => {
     const update = () => setToday(clock().today);
     const timer = window.setInterval(update, 60000);
@@ -55,40 +58,6 @@ export default function Schedules() {
       window.removeEventListener("focus", update);
     };
   }, []);
-  async function removeMonth(key: string, items: Schedule[]) {
-    const count = items.length === 1 ? "1 escala" : items.length + " escalas";
-    const names = items
-      .map(
-        (s) =>
-          s.name +
-          " (" +
-          date(s.startDate, "dd/MM") +
-          " a " +
-          date(s.endDate, "dd/MM") +
-          ")",
-      )
-      .join(" · ");
-    if (
-      !(await confirmChange(
-        "Excluir " + count + " de " + date(key + "-01", "MMMM 'de' yyyy") + "?",
-        names +
-          ". A exclusão dos registros é permanente. Escalas ocultas pelos filtros ou ainda em andamento serão mantidas.",
-        "Excluir " + count,
-        true,
-      ))
-    )
-      return;
-    setDeleting(true);
-    try {
-      await saveScheduleChange(
-        () => deleteEndedSchedules(key, items),
-        refresh,
-        items.length === 1 ? "Escala excluída!" : "Escalas excluídas!",
-      );
-    } finally {
-      setDeleting(false);
-    }
-  }
   async function remove(s: Schedule) {
     if (
       await confirmChange(
@@ -106,7 +75,10 @@ export default function Schedules() {
         "Escala excluída!",
       );
   }
-  const list = data.schedules
+  const visible = data.schedules.filter(
+    (s) => isArchived(s, today) === archived,
+  );
+  const list = visible
     .filter(
       (s) =>
         (!month || month === s.startDate.slice(5, 7)) &&
@@ -130,6 +102,19 @@ export default function Schedules() {
           <Automatic />
         </div>
       </header>
+      <nav className={css.tabs} aria-label="Período das escalas">
+        <Link href="/escalas" aria-current={!archived ? "page" : undefined}>
+          <CalendarDays size={16} aria-hidden="true" />
+          Atuais e futuras
+        </Link>
+        <Link
+          href="/escalas/arquivadas"
+          aria-current={archived ? "page" : undefined}
+        >
+          <Archive size={16} aria-hidden="true" />
+          Arquivadas
+        </Link>
+      </nav>
       <div className="row">
         <select aria-label="Mês de início" onChange={(e) => m(e.target.value)}>
           <option value="">Todos os meses</option>
@@ -143,7 +128,7 @@ export default function Schedules() {
         </select>
         <select aria-label="Ano" onChange={(e) => y(e.target.value)}>
           <option value="">Todos os anos</option>
-          {[...new Set(data.schedules.map((s) => s.startDate.slice(0, 4)))].map(
+          {[...new Set(visible.map((s) => s.startDate.slice(0, 4)))].map(
             (a) => (
               <option key={a}>{a}</option>
             ),
@@ -155,87 +140,71 @@ export default function Schedules() {
           <option value="DRAFT">Rascunho</option>
         </select>
       </div>
-      {!list.length && <section>Nenhuma escala encontrada.</section>}
-      {Array.from(months, ([key, schedules]) => {
-        const past = key < today.slice(0, 7);
-        const ended = endedSchedules(key, schedules, today);
-        const action =
-          "Excluir " +
-          (ended.length === 1 ? "1 escala" : ended.length + " escalas") +
-          " de " +
-          date(key + "-01", "MMMM 'de' yyyy");
-        return (
-          <div key={key} className={past ? css.past : undefined}>
-            <details className={css.month}>
-              <summary>
-                <CalendarDays size={21} aria-hidden="true" />
-                <span className={css.title}>
-                  {date(key + "-01", "MMMM 'de' yyyy")}
-                </span>
-                {past && <span className={css.closed}>Encerrado</span>}
-                <span className={css.count}>
-                  {schedules.length}{" "}
-                  {schedules.length === 1 ? "escala" : "escalas"}
-                </span>
-                <ChevronDown size={19} aria-hidden="true" />
-              </summary>
-              {schedules.map((s) => (
-                <article key={s.id} className={css.card}>
-                  <header>
-                    <h2>
-                      <Link href={"/escalas/" + s.id}>{s.name}</Link>
-                    </h2>
-                    <span
-                      className={s.status === "DRAFT" ? "badge" : "badge green"}
-                    >
-                      {s.status === "DRAFT" ? "Rascunho" : "Finalizada"}
-                    </span>
-                  </header>
-                  <p>
-                    {date(s.startDate)} a {date(s.endDate)} ·{" "}
-                    {periods[s.period]} · {s.employees.length} participantes
-                  </p>
-                  <small>
-                    Criada em{" "}
-                    {s.createdAt?.toDate().toLocaleString("pt-BR", {
-                      timeZone: "America/Sao_Paulo",
-                    })}{" "}
-                    · Atualizada em{" "}
-                    {s.updatedAt
-                      ?.toDate()
-                      .toLocaleString("pt-BR", {
-                        timeZone: "America/Sao_Paulo",
-                      })}
-                  </small>
-                  <div className="row">
-                    <Link className="btn" href={"/escalas/" + s.id}>
-                      Ver e editar
-                    </Link>
-                    <button onClick={() => dup(s)}>Duplicar</button>
-                    <Export s={s} />
-                    {s.status === "DRAFT" && <Finalize s={s} />}
-                    <button className="danger" onClick={() => remove(s)}>
-                      Excluir
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </details>
-            {ended.length > 0 && (
-              <button
-                className={css.deleteMonth + " danger"}
-                disabled={deleting}
-                aria-label={action}
-                title={action}
-                onClick={() => removeMonth(key, ended)}
-              >
-                <Trash2 size={16} aria-hidden="true" />
-                <span>Excluir</span>
-              </button>
-            )}
-          </div>
-        );
-      })}
+      {!list.length && (
+        <section>
+          {visible.length
+            ? "Nenhuma escala encontrada com esses filtros."
+            : archived
+              ? "Nenhuma escala arquivada."
+              : "Nenhuma escala atual ou futura."}
+        </section>
+      )}
+      {(archived ? [...months].reverse() : [...months]).map(
+        ([key, schedules]) => (
+          <details key={key} className={css.month}>
+            <summary>
+              <CalendarDays size={21} aria-hidden="true" />
+              <span className={css.title}>
+                {date(key + "-01", "MMMM 'de' yyyy")}
+              </span>
+              <span className={css.count}>
+                {schedules.length}{" "}
+                {schedules.length === 1 ? "escala" : "escalas"}
+              </span>
+              <ChevronDown size={19} aria-hidden="true" />
+            </summary>
+            {schedules.map((s) => (
+              <article key={s.id} className={css.card}>
+                <header>
+                  <h2>
+                    <Link href={"/escalas/" + s.id}>{s.name}</Link>
+                  </h2>
+                  <span
+                    className={s.status === "DRAFT" ? "badge" : "badge green"}
+                  >
+                    {s.status === "DRAFT" ? "Rascunho" : "Finalizada"}
+                  </span>
+                </header>
+                <p>
+                  {date(s.startDate)} a {date(s.endDate)} · {periods[s.period]}{" "}
+                  · {s.employees.length} participantes
+                </p>
+                <small>
+                  Criada em{" "}
+                  {s.createdAt?.toDate().toLocaleString("pt-BR", {
+                    timeZone: "America/Sao_Paulo",
+                  })}{" "}
+                  · Atualizada em{" "}
+                  {s.updatedAt?.toDate().toLocaleString("pt-BR", {
+                    timeZone: "America/Sao_Paulo",
+                  })}
+                </small>
+                <div className="row">
+                  <Link className="btn" href={"/escalas/" + s.id}>
+                    Ver e editar
+                  </Link>
+                  <button onClick={() => dup(s)}>Duplicar</button>
+                  <Export s={s} />
+                  {s.status === "DRAFT" && <Finalize s={s} />}
+                  <button className="danger" onClick={() => remove(s)}>
+                    Excluir
+                  </button>
+                </div>
+              </article>
+            ))}
+          </details>
+        ),
+      )}
       {copy && (
         <Modal title="Usar como modelo" close={() => dup(undefined)}>
           <Create source={copy} close={() => dup(undefined)} />

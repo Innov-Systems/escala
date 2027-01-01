@@ -2,6 +2,7 @@ import { addDays, parseISO, format, getDaysInMonth } from "date-fns";
 import { z } from "zod";
 import { ptBR } from "date-fns/locale";
 import type { Timestamp } from "firebase/firestore";
+export type Vacation = { start: string; end: string };
 export type Person = {
   id: string;
   name: string;
@@ -11,6 +12,7 @@ export type Person = {
   position: string;
   weeklyWorkloadMinutes: number | null;
   notes: string;
+  vacations?: Vacation[];
   deletedAt?: Timestamp;
 };
 export type Hours = {
@@ -96,17 +98,8 @@ export const clock = () => {
     time: n.toLocaleTimeString("pt-BR", { timeZone }).slice(0, 5),
   };
 };
-export function endedSchedules(
-  month: string,
-  schedules: Schedule[],
-  today: string,
-) {
-  return schedules.filter(
-    (s) =>
-      month < today.slice(0, 7) &&
-      s.startDate.slice(0, 7) === month &&
-      s.endDate < today,
-  );
+export function isArchived(schedule: Schedule, today: string) {
+  return schedule.endDate < today;
 }
 export const date = (d: string, f = "dd/MM/yyyy") =>
   format(parseISO(d), f, { locale: ptBR });

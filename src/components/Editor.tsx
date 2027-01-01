@@ -1,3 +1,5 @@
+import { holidayRepair } from "@/restDays";
+import ScheduleName from "./ScheduleName";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { parseISO, isWeekend } from "date-fns";
@@ -12,8 +14,8 @@ import {
   previousWeekDays,
   label,
   clock,
+  isArchived,
   date,
-  plus,
   color,
   absences,
   snapshot,
@@ -58,6 +60,7 @@ function Grid({ source }: { source: Schedule }) {
     [bulk, multi] = useState(false),
     [day, edit] = useState("");
   const previous = previousWeekDays(s, data.schedules);
+  const archived = isArchived(s, clock().today);
   const locked = s.status === "FINALIZED";
   const available = data.shifts.filter((x) => x.active),
     extra = data.employees.filter(
@@ -154,17 +157,6 @@ function Grid({ source }: { source: Schedule }) {
     toggle(false);
     multi(false);
   }
-  function copy(ds: string[]) {
-    const entries = { ...s.entries };
-    for (const p of s.employees)
-      for (const d of ds) {
-        const k = key(p.employeeId, d),
-          v = s.entries[key(p.employeeId, plus(d, -7))];
-        if (v) entries[k] = v;
-        else delete entries[k];
-      }
-    change({ entries });
-  }
   function reorder(i: number, j: number) {
     const employees = s.employees.slice();
     employees.splice(j, 0, ...employees.splice(i, 1));
@@ -192,9 +184,12 @@ function Grid({ source }: { source: Schedule }) {
           </p>
         </div>
         <div className="row">
-          <Link className="btn" href="/escalas">
+          <Link
+            className="btn"
+            href={archived ? "/escalas/arquivadas" : "/escalas"}
+          >
             <ArrowLeft size={16} aria-hidden="true" />
-            Voltar para escalas
+            {archived ? "Voltar para arquivadas" : "Voltar para escalas"}
           </Link>
           {state === "Falha" && (
             <button onClick={flush}>Tentar salvar novamente</button>
@@ -358,204 +353,216 @@ function Grid({ source }: { source: Schedule }) {
           Conferência orientativa. Clique no dia para anotar ou marcar feriado.
         </small>
       </section>
-      {weeks(s).map((ds, i) => (
-        <section key={i} className={css.week}>
-          <header>
-            <h2>
-              Semana {i + 1} ·{" "}
-              {date(
-                i === 0 && previous.length ? previous[0].day : ds[0],
-                "dd/MM",
-              )}{" "}
-              a {date(ds.at(-1)!, "dd/MM")}
-            </h2>
-            {plus(ds[0], -7) >= s.startDate && !locked && (
-              <button
-                onClick={() =>
-                  ask({
-                    action: "Copiar semana",
-                    msg: "Substituir esta semana pelos horários anteriores?",
-                    run: () => copy(ds),
-                  })
-                }
-              >
-                Copiar semana anterior
-              </button>
-            )}
-          </header>
-          <div className={css.table}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Funcionário</th>
-                  {i === 0 &&
-                    previous.map(({ day }) => (
-                      <th
-                        key={day}
-                        scope="col"
-                        className={css.previous}
-                        title="Mês anterior · Somente leitura"
-                      >
-                        {date(day, "EEE dd/MM")}
-                      </th>
-                    ))}
-                  {ds.map((d) => (
-                    <th
-                      key={d}
-                      className={
-                        d === clock().today
-                          ? css.today
-                          : isWeekend(parseISO(d))
-                            ? css.weekend
-                            : ""
-                      }
-                    >
-                      <button onClick={() => edit(d)}>
-                        {date(d, "EEE dd")}
-                        {s.days[d] ? " •" : ""}
-                      </button>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {s.employees.map((p, j) => (
-                  <tr key={p.employeeId}>
-                    <td>
-                      {p.displayName}
-                      {!locked && (
-                        <div>
-                          <button
-                            aria-label="Subir"
-                            disabled={!j}
-                            onClick={() => reorder(j, j - 1)}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            aria-label="Descer"
-                            disabled={j === s.employees.length - 1}
-                            onClick={() => reorder(j, j + 1)}
-                          >
-                            ↓
-                          </button>
-                          <button
-                            aria-label="Remover"
-                            onClick={() =>
-                              ask({
-                                action: "Remover",
-                                destructive: true,
-                                msg:
-                                  "Remover " +
-                                  p.displayName +
-                                  " da escala inteira?",
-                                run: () => remove(p.employeeId),
-                              })
-                            }
-                          >
-                            ×
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                    {i === 0 &&
-                      previous.map(({ day, entryFor }) => {
-                        const entry = entryFor(p.employeeId);
-                        return (
-                          <td
-                            key={day}
-                            className={css.previous}
-                            title={
-                              entry
-                                ? "Mês anterior · Somente leitura"
-                                : "Sem registro finalizado para este dia"
-                            }
-                          >
-                            <span style={{ borderLeftColor: color(entry) }}>
-                              {entry ? label(entry) : "—"}
-                            </span>
-                          </td>
-                        );
-                      })}
-                    {ds.map((d) => {
-                      const k = key(p.employeeId, d),
-                        v = s.entries[k],
-                        c = color(v);
-                      return (
-                        <td key={d}>
-                          <button
-                            className={css.cell}
-                            aria-label={
-                              p.displayName + " " + date(d) + " " + label(v)
-                            }
-                            aria-pressed={targets.includes(k)}
-                            disabled={locked}
-                            style={{
-                              background: c + "14",
-                              borderLeft: "4px solid " + c,
-                            }}
-                            onClick={() =>
-                              pick(
-                                bulk
-                                  ? targets.includes(k)
-                                    ? targets.filter((a) => a !== k)
-                                    : [...targets, k]
-                                  : [k],
-                              )
-                            }
-                          >
-                            {label(v)}
-                          </button>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <details>
-            <summary>
-              Resumo semanal
-              {i === 0 && previous.length > 0 ? " · somente dias do mês" : ""}
-            </summary>
-            <div className="scroll">
+      {weeks(s).map((ds, i) => {
+        const repair = locked ? undefined : holidayRepair(s, ds);
+        return (
+          <section key={i} className={css.week}>
+            <header>
+              <h2>
+                Semana {i + 1} ·{" "}
+                {date(
+                  i === 0 && previous.length ? previous[0].day : ds[0],
+                  "dd/MM",
+                )}{" "}
+                a {date(ds.at(-1)!, "dd/MM")}
+              </h2>
+              {repair && (
+                <button
+                  onClick={async () => {
+                    if (
+                      await confirmChange(
+                        "Ajustar folgas do feriado?",
+                        repair.message,
+                        "Aplicar ajustes",
+                      )
+                    )
+                      change({ entries: repair.entries });
+                  }}
+                >
+                  Ajustar folgas do feriado
+                </button>
+              )}
+            </header>
+            <div className={css.table}>
               <table>
                 <thead>
                   <tr>
-                    {[
-                      "Funcionário",
-                      "Trabalho",
-                      "Folgas",
-                      "Horas",
-                      "Conferência",
-                    ].map((x) => (
-                      <th key={x}>{x}</th>
+                    <th>Funcionário</th>
+                    {i === 0 &&
+                      previous.map(({ day }) => (
+                        <th
+                          key={day}
+                          scope="col"
+                          className={css.previous}
+                          title="Mês anterior · Somente leitura"
+                        >
+                          {date(day, "EEE dd/MM")}
+                        </th>
+                      ))}
+                    {ds.map((d) => (
+                      <th
+                        key={d}
+                        className={
+                          d === clock().today
+                            ? css.today
+                            : isWeekend(parseISO(d))
+                              ? css.weekend
+                              : ""
+                        }
+                      >
+                        <button onClick={() => edit(d)}>
+                          {date(d, "EEE dd")}
+                          {s.days[d] ? " •" : ""}
+                        </button>
+                      </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {s.employees.map((p) => {
-                    const r = summary(s, p, ds, data);
-                    return (
-                      <tr key={p.employeeId}>
-                        <td>{p.displayName}</td>
-                        <td>{r.days} dias</td>
-                        <td>{r.off}</td>
-                        <td>{r.hours}</td>
-                        <td>
-                          {r.notes.join(" · ") || "Sem alertas"}{" "}
-                          <small>{r.detail}</small>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {s.employees.map((p, j) => (
+                    <tr key={p.employeeId}>
+                      <td>
+                        <ScheduleName
+                          person={p}
+                          start={
+                            i === 0 && previous.length ? previous[0].day : ds[0]
+                          }
+                          end={ds.at(-1)!}
+                        />
+                        {!locked && (
+                          <div>
+                            <button
+                              aria-label="Subir"
+                              disabled={!j}
+                              onClick={() => reorder(j, j - 1)}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              aria-label="Descer"
+                              disabled={j === s.employees.length - 1}
+                              onClick={() => reorder(j, j + 1)}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              aria-label="Remover"
+                              onClick={() =>
+                                ask({
+                                  action: "Remover",
+                                  destructive: true,
+                                  msg:
+                                    "Remover " +
+                                    p.displayName +
+                                    " da escala inteira?",
+                                  run: () => remove(p.employeeId),
+                                })
+                              }
+                            >
+                              ×
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      {i === 0 &&
+                        previous.map(({ day, entryFor }) => {
+                          const entry = entryFor(p.employeeId);
+                          return (
+                            <td
+                              key={day}
+                              className={css.previous}
+                              title={
+                                entry
+                                  ? "Mês anterior · Somente leitura"
+                                  : "Sem registro finalizado para este dia"
+                              }
+                            >
+                              <span style={{ borderLeftColor: color(entry) }}>
+                                {entry ? label(entry) : "—"}
+                              </span>
+                            </td>
+                          );
+                        })}
+                      {ds.map((d) => {
+                        const k = key(p.employeeId, d),
+                          v = s.entries[k],
+                          c = color(v);
+                        return (
+                          <td key={d}>
+                            <button
+                              className={css.cell}
+                              aria-label={
+                                p.displayName + " " + date(d) + " " + label(v)
+                              }
+                              aria-pressed={targets.includes(k)}
+                              disabled={locked}
+                              style={{
+                                background: c + "14",
+                                borderLeft: "4px solid " + c,
+                              }}
+                              onClick={() =>
+                                pick(
+                                  bulk
+                                    ? targets.includes(k)
+                                      ? targets.filter((a) => a !== k)
+                                      : [...targets, k]
+                                    : [k],
+                                )
+                              }
+                            >
+                              {label(v)}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
-          </details>
-        </section>
-      ))}
+            <details>
+              <summary>
+                Resumo semanal
+                {i === 0 && previous.length > 0 ? " · somente dias do mês" : ""}
+              </summary>
+              <div className="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        "Funcionário",
+                        "Trabalho",
+                        "Folgas",
+                        "Horas",
+                        "Conferência",
+                      ].map((x) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {s.employees.map((p) => {
+                      const r = summary(s, p, ds, data);
+                      return (
+                        <tr key={p.employeeId}>
+                          <td>{p.displayName}</td>
+                          <td>{r.days} dias</td>
+                          <td>{r.off}</td>
+                          <td>{r.hours}</td>
+                          <td>
+                            {r.notes.join(" · ") || "Sem alertas"}{" "}
+                            <small>{r.detail}</small>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </section>
+        );
+      })}
       {day && (
         <Modal title={date(day)} close={() => edit("")}>
           <label>

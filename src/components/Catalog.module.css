@@ -14,3 +14,9 @@
   border-radius: 50%;
   margin-right: 9px;
 }
+.shifts .line {
+  padding: 9px 0;
+}
+.shifts .line p {
+  margin: 3px 0 0;
+}

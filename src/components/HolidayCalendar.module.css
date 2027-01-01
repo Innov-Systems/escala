@@ -1,0 +1,56 @@
+.heading,
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.heading h2 {
+  margin: 0 0 4px;
+}
+.heading select {
+  width: auto;
+}
+.list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  column-gap: 36px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.list li {
+  padding: 13px 0;
+  border-top: 1px solid #e6edf7;
+  font-weight: 600;
+}
+.list time {
+  color: #003da5;
+  font-variant-numeric: tabular-nums;
+}
+.list div {
+  flex: 1;
+}
+.list small {
+  display: block;
+  font-weight: 400;
+  margin-top: 4px;
+  text-transform: capitalize;
+}
+.list .local {
+  background: #fff4ce;
+  color: #805000;
+}
+.list .national {
+  background: #eaf2ff;
+  color: #003da5;
+}
+@media (max-width: 460px) {
+  .list li {
+    gap: 7px;
+    font-size: 13px;
+  }
+  .list span {
+    padding: 4px 6px;
+  }
+}

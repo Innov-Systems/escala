@@ -1,13 +1,8 @@
+import ScheduleName from "./ScheduleName";
 import { useState, useEffect } from "react";
 import Automatic from "./Automatic";
 import Link from "next/link";
-import {
-  Users,
-  Clock,
-  CalendarDays,
-  Coffee,
-  UserPlus,
-} from "lucide-react";
+import { Users, Clock, CalendarDays, Coffee, UserPlus } from "lucide-react";
 import { useStore } from "./Shell";
 import { clock, date, key, label, work, type Schedule } from "@/domain";
 import { validate } from "@/validate";
@@ -139,7 +134,9 @@ export default function Dashboard() {
               <tbody>
                 {rows.map(({ p, e, now, status }) => (
                   <tr key={p.employeeId}>
-                    <td>{p.displayName}</td>
+                    <td>
+                      <ScheduleName person={p} start={today} end={today} />
+                    </td>
                     <td>{work(e) ? label(e) : "—"}</td>
                     <td>
                       <span className={now ? "badge green" : "badge"}>

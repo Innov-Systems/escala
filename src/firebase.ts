@@ -1,3 +1,4 @@
+import { changeVacations } from "./vacations";
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth, connectAuthEmulator } from "firebase/auth";
 import {
@@ -18,12 +19,11 @@ import {
 import {
   defaults,
   checkMonthlyAvailability,
-  clock,
-  endedSchedules,
   type Schedule,
   type Data,
   type Shift,
   type Person,
+  type Vacation,
 } from "./domain";
 export const local =
   process.env.NODE_ENV === "development" &&
@@ -115,10 +115,30 @@ export async function hydrate(s: Schedule) {
 }
 export const saveSettings = (v: Data["settings"]) =>
   setDoc(general, { ...v, ...audit() }, { merge: true });
+export async function saveVacation(
+  id: string,
+  original?: Vacation,
+  next?: Vacation,
+) {
+  const ref = doc(db, "employees", id);
+  await runTransaction(db, async (tx) => {
+    const person = (await tx.get(ref)).data() as Person | undefined;
+    if (!person || person.deletedAt) throw Error("Funcionário não encontrado.");
+    const vacations = changeVacations(person.vacations ?? [], original, next);
+    tx.update(ref, { vacations, ...audit() });
+  });
+}
+
 export function saveItem(v: Person | Shift, create = false) {
+  const fields = { ...v };
+  if ("vacations" in fields) delete fields.vacations;
   return setDoc(
     doc(db, "displayName" in v ? "employees" : "shifts", v.id),
-    { ...v, ...audit(), ...(create ? { createdAt: serverTimestamp() } : {}) },
+    {
+      ...fields,
+      ...audit(),
+      ...(create ? { createdAt: serverTimestamp() } : {}),
+    },
     { merge: true },
   );
 }
@@ -133,7 +153,12 @@ export function removeItem(v: Person | Shift, data: Data) {
       )
     : deleteDoc(ref);
 }
-export async function commit(s: Schedule, old?: Schedule, remove = false) {
+export async function commit(
+  s: Schedule,
+  old?: Schedule,
+  remove = false,
+  required: Schedule[] = [],
+) {
   const ref = doc(db, "schedules", s.id);
   if (!old && s.period === "MONTHLY") {
     // Também confere as escalas antigas, criadas com IDs aleatórios.
@@ -148,6 +173,18 @@ export async function commit(s: Schedule, old?: Schedule, remove = false) {
   const revision = s.revision + 1;
   await runTransaction(db, async (tx) => {
     const head = await tx.get(ref);
+    for (const source of required) {
+      const previous = await tx.get(doc(db, "schedules", source.id));
+      if (
+        !previous.exists() ||
+        previous.data().revision !== source.revision ||
+        previous.data().startDate !== source.startDate ||
+        previous.data().endDate !== source.endDate
+      )
+        throw Error(
+          "A escala anterior mudou ou foi excluída. Atualize a página antes de gerar novamente.",
+        );
+    }
     if (!old && s.period === "MONTHLY" && head.exists())
       throw Error(
         "Já existe uma escala mensal para este mês. Atualize a lista de escalas.",
@@ -160,34 +197,6 @@ export async function commit(s: Schedule, old?: Schedule, remove = false) {
 }
 
 export const monthlyId = (start: string) => "mensal-" + start.slice(0, 7);
-
-export async function deleteEndedSchedules(
-  month: string,
-  schedules: Schedule[],
-) {
-  if (
-    !schedules.length ||
-    endedSchedules(month, schedules, clock().today).length !== schedules.length
-  )
-    throw Error("Período inválido");
-  await runTransaction(db, async (tx) => {
-    const heads = await Promise.all(
-      schedules.map((s) => tx.get(doc(db, "schedules", s.id))),
-    );
-    for (const [i, head] of heads.entries()) {
-      const current = head.data(),
-        s = schedules[i];
-      if (
-        !current ||
-        current.revision !== s.revision ||
-        current.startDate !== s.startDate ||
-        current.endDate !== s.endDate
-      )
-        throw Error("Escala alterada");
-    }
-    for (const s of schedules) writeSchedule(tx, s, s, true);
-  });
-}
 
 function writeSchedule(
   tx: Transaction,

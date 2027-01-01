@@ -1,3 +1,4 @@
+import { planRestDays } from "./restDays";
 import { parseISO } from "date-fns";
 import {
   date,
@@ -11,14 +12,14 @@ import {
   type Entry,
 } from "./domain";
 import { holidays } from "./holidays";
-import { generationSources, isAttendant, isCashier } from "./automatic";
+import {
+  cashierHours,
+  generationSources,
+  isAttendant,
+  isCashier,
+} from "./automatic";
 import { validate } from "./validate";
 
-function regularDayOff(order: string[], weekday: number, id: string) {
-  if (weekday === 6) return id !== order[0];
-  if (weekday === 5) return false;
-  return id === order[weekday === 4 ? 0 : weekday];
-}
 export function checkImport(schedule: Schedule, data: Data) {
   const start = schedule.startDate,
     month = start.slice(0, 7);
@@ -113,14 +114,15 @@ export function checkImport(schedule: Schedule, data: Data) {
       }
       if (e.type === "HOLIDAY" && !holiday)
         errors.push(msg + "data sem feriado. Confira o cabeçalho.");
-      if (isCashier(p)) {
-        const fixed = weekday === 0 || weekday === 2;
-        if (fixed || holiday ? work(e) : e.type === "DAY_OFF")
-          errors.push(
-            msg + "o caixa folga na terça e no domingo, além dos feriados.",
-          );
-        if (holiday && !fixed && e.type === "DAY_OFF") e.type = "HOLIDAY";
-      }
+      if (holiday && e.type === "DAY_OFF") e.type = "HOLIDAY";
+      if (
+        isCashier(p) &&
+        (weekday === 0 || weekday === 2 || holiday) &&
+        work(e)
+      )
+        errors.push(
+          msg + "o caixa folga na terça e no domingo, além dos feriados.",
+        );
       if (!work(e)) continue;
       if (special) {
         if (
@@ -137,6 +139,11 @@ export function checkImport(schedule: Schedule, data: Data) {
               ".",
           );
       } else if (
+        !(
+          isCashier(p) &&
+          e.startTime === cashierHours.startTime &&
+          e.endTime === cashierHours.endTime
+        ) &&
         !data.shifts.some(
           (t) =>
             t.active && t.startTime === e.startTime && t.endTime === e.endTime,
@@ -152,39 +159,41 @@ export function checkImport(schedule: Schedule, data: Data) {
   const orders = restOrders(team.map((p) => p.id));
   for (let mon = first; mon <= schedule.endDate; mon = plus(mon, 7)) {
     const week = dates(mon, "WEEKLY");
-    const fit = orders.find((order) =>
-      week.every((d, i) => {
-        if (d > schedule.endDate) return true;
-        return team.every((p) => {
-          const e = get(p.id, d);
-          if (!e || e.type === "MEDICAL_LEAVE" || e.type === "VACATION")
-            return true;
-          const off = regularDayOff(order, i, p.id);
-          if (work(e)) return !off;
-          return off || !!calendar[d] || e.type === "HOLIDAY";
-        });
-      }),
+    const special = week.map(
+      (d) =>
+        !!calendar[d] || history.some((s) => /feriado/i.test(s.days[d] ?? "")),
     );
+    const fit = orders.some((order) =>
+      planRestDays(
+        team.map((p) =>
+          order[0] === p.id ? [0, 4] : [order.indexOf(p.id), 6],
+        ),
+        special,
+        (i, j) => get(team[i].id, week[j]),
+      ),
+    );
+    if (
+      !planRestDays(
+        cashiers.map(() => [1, 6]),
+        special,
+        (i, j) => get(cashiers[i].id, week[j]),
+      )
+    )
+      errors.push(
+        "Semana de " +
+          date(mon, "dd/MM") +
+          " · Confira as duas folgas do caixa. O feriado não conta como folga.",
+      );
     if (!fit) {
       errors.push(
         "Semana de " +
           date(mon, "dd/MM") +
           " a " +
           date(week[6], "dd/MM") +
-          " · Confira o 5x2, as folgas de segunda e sexta do plantonista e o revezamento de terça a quinta.",
+          " · Confira o 5x2, as folgas de segunda e sexta do plantonista e o revezamento de terça a quinta. Feriados não contam como folga.",
       );
       continue;
     }
-    week.forEach((d, i) => {
-      if (d < start || d > schedule.endDate || !calendar[d]) return;
-      for (const p of team) {
-        const e = get(p.id, d);
-        if (e && (e.type === "DAY_OFF" || e.type === "HOLIDAY")) {
-          const off = regularDayOff(fit, i, p.id);
-          e.type = off ? "DAY_OFF" : "HOLIDAY";
-        }
-      }
-    });
   }
   return [...new Set([...errors, ...validate(schedule, data).errors])];
 }

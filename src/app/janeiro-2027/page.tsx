@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/components/Shell";
 import { hydrate, commit, monthlyId } from "@/firebase";
-import { generateMonth, finalizedWeeks } from "@/automatic";
+import { buildMonth, finalizedWeeks } from "@/automatic";
 import {
   key,
   dates,
@@ -56,7 +56,7 @@ async function prepare(data: Data) {
     names.some((n) => !times.has(n))
   )
     throw Error("Confira os nomes dos cinco participantes.");
-  const { schedule } = generateMonth(
+  const { schedule } = buildMonth(
     data,
     month,
     people.map((p) => p.employeeId),

@@ -1,0 +1,136 @@
+.name {
+  color: #6b21a8;
+}
+.label {
+  display: block;
+  font-size: 11px;
+  color: inherit;
+  line-height: 1.5;
+  margin-top: 3px;
+}
+.name .label,
+.badge {
+  background: #f3e8ff;
+  color: #6b21a8;
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.period {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid #e1e9f4;
+  padding: 12px 0;
+}
+.period b {
+  margin-right: auto;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  color: #34537c;
+  background: #eff6ff;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 18px;
+}
+.notice svg {
+  flex: none;
+  color: #0046ab;
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.top h3 {
+  margin: 0;
+}
+.top span {
+  color: #00409e;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+}
+.fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.fields button {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 11px 14px;
+  font-size: 14px;
+}
+.fields small {
+  font-weight: 500;
+  color: #536581;
+}
+.fields button[aria-pressed="true"] {
+  border-color: #145bd4;
+  background: #f4f8ff;
+  box-shadow: 0 0 0 2px #145bd416;
+}
+.calendar {
+  border: 1px solid #dfe7f4;
+  border-radius: 14px;
+  padding: 10px;
+}
+.calendar strong::first-letter {
+  text-transform: uppercase;
+}
+.calendar button {
+  border: 0;
+  padding: 0;
+  min-height: 34px;
+  color: #223858;
+}
+.top button {
+  width: 34px;
+  color: #003da5;
+}
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 4px;
+  text-align: center;
+}
+.days small {
+  padding: 9px 0;
+  color: #5b6e8c;
+  font-weight: 600;
+}
+.days .range {
+  background: #e2eeff;
+  color: #003da5;
+  border-radius: 0;
+}
+.days button[aria-current="date"] {
+  box-shadow: inset 0 0 0 1px #3876db;
+}
+.days button:hover {
+  background: #c9dfff;
+}
+.days button[aria-pressed="true"] {
+  background: #003da5;
+  color: white;
+}
+@media (max-width: 420px) {
+  .fields button {
+    padding: 10px 6px;
+    font-size: 12px;
+  }
+  .calendar {
+    padding: 6px;
+  }
+}
